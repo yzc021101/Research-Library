@@ -6,7 +6,7 @@ import pymupdf
 from paths import ROOT
 from office_ocr import run_tesseract, cancelled
 
-VERSION = 2
+VERSION = 3
 MAX_EDGE = 8000
 MAX_PIXELS = 16_000_000
 MAX_TILES = 128
@@ -37,6 +37,35 @@ def regions(rect):
         position = end - overlap
 
 
+def image_regions(page, native):
+    """OCR image areas missing text coverage, never decorative full-page backgrounds.
+
+    Text must be substantial AND distributed inside a large image before it can
+    suppress OCR. Small screenshots/charts outside that coverage remain eligible.
+    Clip image geometry to the visible page before calculating area.
+    """
+    page_rect = page.rect
+    words = [w for w in page.get_text('words') if str(w[4]).strip()]
+    images = page.get_image_info()
+    if not images: return []
+    if len(native.strip()) < 100: return [page_rect]
+    candidates = []
+    for image in images:
+        box = pymupdf.Rect(image['bbox']) & page_rect
+        if box.is_empty or box.get_area() < page_rect.get_area() * .01: continue
+        inside = [w for w in words if box.contains(pymupdf.Point((w[0]+w[2])/2, (w[1]+w[3])/2))]
+        chars = sum(len(w[4]) for w in inside)
+        # Existing OCR text layers and background stationery both cover the image.
+        bands = {min(3, int(((w[1]+w[3])/2-box.y0) / max(1, box.height) * 4)) for w in inside}
+        coverage = len(inside) / max(1, len(words))
+        if chars >= 100 and len(bands) >= 3 and coverage >= .6 and box.get_area() >= page_rect.get_area()*.65:
+            continue
+        if any(other.contains(box) for other in candidates): continue
+        candidates = [other for other in candidates if not box.contains(other)]
+        candidates.append(box)
+    return candidates
+
+
 def remove_overlap(previous, current):
     old, new = previous.splitlines(), current.splitlines()
     for n in range(min(12, len(old), len(new)), 0, -1):
@@ -45,9 +74,9 @@ def remove_overlap(previous, current):
     return current
 
 
-def recognize_page(page, page_no, event=None, progress=None):
+def recognize_page(page, page_no, event=None, progress=None, clips=None):
     texts, errors, records = [], [], []
-    for index, (clip, scale) in enumerate(regions(page.rect), 1):
+    for index, (clip, scale) in enumerate((tile for area in (clips if clips is not None else [page.rect]) for tile in regions(area)), 1):
         cancelled(event)
         if index > MAX_TILES:
             errors.append('本页超过 128 个识别区域，剩余区域未识别。'); break

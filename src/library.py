@@ -38,6 +38,25 @@ def tokens(text):
         out.extend(s[i:i+2] for i in range(max(1, len(s)-1)))
     return list(dict.fromkeys(out))
 
+def normalized_name(value):
+    import unicodedata
+    value = unicodedata.normalize('NFKC', value).casefold()
+    value = re.sub(r"\.(?:pdf|docx?|pptx?|xlsx?|txt|md|csv|tsv|rtf)$", "", value)
+    return " ".join(re.findall(r"[a-z0-9]+|[\u3400-\u9fff]+", value))
+
+
+def name_score(query, doc):
+    """Rank names independently of passage frequency; do not rewrite identities."""
+    q = normalized_name(query)
+    if not q: return 0
+    names = [normalized_name(doc.get(k) or '') for k in ('file_name', 'title')]
+    if q in names: return 3
+    if any(q in name for name in names): return 2
+    words = q.split()
+    if len(words) > 1 and any(all(w in name.split() if w.isascii() else w in name for w in words) for name in names): return 1
+    return 0
+
+
 def search_suggestions(documents):
     """Use active report titles, without model inference or invented topics."""
     suggestions, seen = [], set()
@@ -234,11 +253,11 @@ class Library(StorageMixin):
                 result["publication_date_precision"] = "day" if overrides["published_date"] else None
         return result
 
-    def ocr(self, page, doc_id, page_no):
+    def ocr(self, page, doc_id, page_no, clips=None):
         if not shutil.which("tesseract"):
             return "", ["未安装 OCR 组件"], []
         from pdf_ocr import recognize_page
-        return recognize_page(page, page_no, self.sync_cancel, self.set_progress)
+        return recognize_page(page, page_no, self.sync_cancel, self.set_progress, clips=clips)
 
     def set_progress(self, **values):
         with self.progress_lock: self.sync_progress.update(values)
@@ -281,11 +300,12 @@ class Library(StorageMixin):
                 usage_notices.extend(notices)
                 native = text
                 method = "pdftotext_layout" if layouts else "pymupdf_text"
-                image_area = max((pymupdf.Rect(im["bbox"]).get_area() for im in page.get_image_info()), default=0)
+                from pdf_ocr import image_regions
+                clips = image_regions(page, native)
                 review = False
                 ocr_regions = []
-                if (len(native) < 100 and image_area > 0) or image_area > page.rect.get_area() * 0.25:
-                    ocr, errors, ocr_regions = self.ocr(page, doc_id, i+1)
+                if clips:
+                    ocr, errors, ocr_regions = self.ocr(page, doc_id, i+1, clips=clips)
                     ocr_errors.extend(errors)
                     review = True
                     if ocr:
@@ -323,7 +343,7 @@ class Library(StorageMixin):
         with self.lock:
             sources = [dict(x) for x in self.db.execute("SELECT * FROM sources ORDER BY path")]
             docs = self.active_docs()
-            return {"software_license": "AGPL-3.0-only", "source_code_url": "https://github.com/yzc021101/Research-Library/tree/v0.6.12", "root": str(ROOT), "inbox": str(INBOX), "active_documents": len(docs),
+            return {"software_license": "AGPL-3.0-only", "source_code_url": "https://github.com/yzc021101/Research-Library/tree/v0.6.13", "root": str(ROOT), "inbox": str(INBOX), "active_documents": len(docs),
                     "supported_formats": sorted(SUPPORTED),
                     "search_suggestions": search_suggestions(docs.values()),
                     "stored_versions": self.db.execute("SELECT count(*) FROM documents").fetchone()[0],
@@ -366,8 +386,9 @@ class Library(StorageMixin):
         with self.lock:
             docs = list(self.active_docs(**filters).values())
             if query:
-                wanted = tokens(query)
-                docs = [d for d in docs if any(t in json.dumps(d, ensure_ascii=False).lower() for t in wanted)]
+                wanted = tokens(normalized_name(query))
+                docs = [d for d in docs if name_score(query, d) or any(t in json.dumps(d, ensure_ascii=False).lower() for t in wanted)]
+                docs.sort(key=lambda d: (-name_score(query, d), -sum(t in normalized_name((d.get('title') or '') + ' ' + (d.get('file_name') or '')) for t in wanted), d.get('file_name') or ''))
             return {"documents": docs, "count": len(docs)}
 
     def search(self, query, top_k=None, mode=None, **filters):
@@ -387,7 +408,7 @@ class Library(StorageMixin):
             # Values are content-derived IDs, never raw SQL from user text.
             ids_sql = ",".join("'" + k + "'" for k in docs)
             candidates, lex, sem = {}, [], []
-            terms = tokens(query)
+            terms = tokens(query.replace("_", " "))
             if mode != "semantic" and terms:
                 expression = " OR ".join('"' + t.replace('"', '""') + '"' for t in terms[:64])
                 lex = self.db.execute(f'''SELECT c.*, bm25(chunks_fts) AS lexical_score
@@ -404,8 +425,25 @@ class Library(StorageMixin):
                 c = candidates.setdefault(row["chunk_id"], {"rrf": 0})
                 c.update({"semantic_rank": rank, "cosine_distance": row["_distance"]})
                 c["rrf"] += 1/(60+rank)
+            # A filename is a valid navigation query even when absent from body text.
+            name_matches = {did: name_score(query, d) for did, d in docs.items()}
+            for did, score in name_matches.items():
+                if not score: continue
+                row = self.db.execute("SELECT chunk_id FROM chunks WHERE doc_id=? ORDER BY pdf_page,line_start LIMIT 1", (did,)).fetchone()
+                if row: candidates.setdefault(row['chunk_id'], {'rrf': 0})
+            for cid, rank in candidates.items():
+                row = self.db.execute("SELECT doc_id FROM chunks WHERE chunk_id=?", (cid,)).fetchone()
+                rank['name_match'] = name_matches.get(row['doc_id'], 0) if row else 0
+            # Start with one passage per named document, then fill remaining slots.
+            ordered = sorted(candidates.items(), key=lambda pair: (-pair[1]['name_match'], -pair[1]['rrf'], pair[0]))
+            leading, rest, seen = [], [], set()
+            for pair in ordered:
+                did = self.db.execute("SELECT doc_id FROM chunks WHERE chunk_id=?", (pair[0],)).fetchone()['doc_id']
+                if pair[1]['name_match'] and did not in seen:
+                    leading.append(pair); seen.add(did)
+                else: rest.append(pair)
             output = []
-            for cid, ranking in sorted(candidates.items(), key=lambda pair: -pair[1]["rrf"])[:top_k]:
+            for cid, ranking in (leading + rest)[:top_k]:
                 row = self.db.execute("SELECT * FROM chunks WHERE chunk_id=?", (cid,)).fetchone()
                 if row is None: continue
                 r = dict(row)

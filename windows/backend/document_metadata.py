@@ -1,5 +1,6 @@
 """Conservative local cover metadata, with field-level evidence and null fallbacks."""
 import re
+import pymupdf
 from pdf_text import is_notice
 from datetime import date, datetime
 
@@ -13,7 +14,7 @@ BRANDS = {
 
 def cover_title(page):
     lines = []
-    for block in page.get_text('dict').get('blocks', []):
+    for block in page.get_text('dict', flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES).get('blocks', []):
         for line in block.get('lines', []):
             spans = [s for s in line['spans'] if s['text'].strip()]
             if not spans: continue

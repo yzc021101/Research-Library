@@ -45,6 +45,11 @@ struct MCPClientSections: View {
                 Spacer()
                 Button("复制验证提示词") { copy(MCPClient.verificationPrompt, label: "验证提示词已复制") }
             }
+            HStack {
+                Text("让 AI 主动检索本地资料")
+                Spacer()
+                Button("复制使用建议") { copy(MCPClient.usageRule, label: "使用建议已复制") }
+            }
             if let openOnboarding {
                 HStack {
                     Text("重新查看接入步骤")
@@ -55,6 +60,7 @@ struct MCPClientSections: View {
         } header: { Text("验证与帮助") } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 FormNote("完成客户端配置后，把验证提示词发给该客户端；需自行检查目标客户端是否正常调用。")
+                FormNote("可将使用建议加入 Codex 的 AGENTS.md、Claude Code 的 CLAUDE.md，或 WorkBuddy 项目指令。保留原有规则，重新加载 MCP 并在新对话验证。")
                 if openOnboarding != nil {
                     FormNote("独立版运行环境包含在 App 内；资料、模型与可选组件保存在资料库目录，更新 App 不会覆盖资料。")
                 }

@@ -102,7 +102,19 @@ struct ModelOption: Identifiable, Decodable {
     var activeModelName: String { models.first { $0.active }?.name ?? "Multilingual MiniLM L12" }
     @Published var lastSync = "尚未同步"
     @Published var files: [[String: Any]] = []
-    @Published var message: String?
+    private var messageDismissTask: Task<Void, Never>?
+    private var lastServiceError: String?
+    @Published var message: String? {
+        didSet {
+            messageDismissTask?.cancel()
+            guard message != nil else { return }
+            messageDismissTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.message = nil
+            }
+        }
+    }
     @Published var query = ""
     @Published var searchSuggestions: [String] = []
     @Published var hits: [Passage] = []
@@ -209,7 +221,9 @@ struct ModelOption: Identifiable, Decodable {
             modelJob = s["model_job"] as? [String: Any] ?? [:]
             componentInfo = s["components"] as? [String: Any] ?? [:]
             lastSync = s["last_sync"] as? String ?? "等待首次同步"
-            if let error = s["last_error"] as? String { message = error }
+            let serviceError = s["last_error"] as? String
+            if let error = serviceError, error != lastServiceError { message = error }
+            lastServiceError = serviceError
         } catch { running = false; busy = false; modelLoaded = false; modelJob = [:]; searchSuggestions = [] }
         updateLoginStatus(); didChangeStatus?()
     }

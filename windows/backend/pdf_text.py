@@ -3,6 +3,7 @@
 No source PDF is edited. Rotation alone never classifies text as a watermark.
 """
 import re
+import pymupdf
 
 VERSION = 1
 
@@ -12,7 +13,7 @@ def is_notice(text):
 
 def search_text(page, fallback):
     retained, notices = [], []
-    for block in page.get_text('dict').get('blocks', []):
+    for block in page.get_text('dict', flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES).get('blocks', []):
         lines = block.get('lines', [])
         whole = ''.join(s['text'] for line in lines for s in line.get('spans', []))
         # Some watermark glyphs are emitted as one-character lines in one block.
