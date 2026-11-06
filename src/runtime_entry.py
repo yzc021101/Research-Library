@@ -14,7 +14,7 @@ if __name__ == '__main__':
         from runtime_pin import write_windows_launcher
         write_windows_launcher()
     pin_server()
-    modes = {'backend', 'server', 'model_worker', 'embedding_worker', 'settings_cli', 'check_mcp', 'package_smoke', 'updater', 'ingest_worker'}
+    modes = {'backend', 'server', 'model_worker', 'embedding_worker', 'settings_cli', 'check_mcp', 'package_smoke', 'updater', 'ingest_worker', 'model_metric_worker'}
     mode = sys.argv.pop(1) if len(sys.argv)>1 else 'server'
     if mode not in modes: raise SystemExit('Unknown runtime mode')
     runpy.run_module(mode, run_name='__main__')

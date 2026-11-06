@@ -70,3 +70,4 @@ urllib3==2.7.0
 uvicorn==0.52.4
 win32-setctime==1.2.0
 xlsxwriter==3.2.9
+xlrd==2.0.2

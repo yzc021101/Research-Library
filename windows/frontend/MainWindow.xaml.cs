@@ -139,7 +139,9 @@ public sealed partial class MainWindow : Window {
   }
   input.TextChanged+=(_,_)=>query=input.Text;
   input.KeyDown+=async(_,e)=>{if(e.Key==Windows.System.VirtualKey.Enter)await Guard(Run);};
-  Body.Children.Add(Card(Stack(Row(input,Button("检索",Run,true)),hint)));Body.Children.Add(results);
+  Body.Children.Add(Card(Stack(Row(input,Button("检索",Run,true)),hint)));
+  if(settings["experimental_model_lookup"]?.GetValue<bool>()==true)Body.Children.Add(ModelMetricView());
+  Body.Children.Add(results);
   if(lastSearch!=null)ShowResults(lastSearch);
   else if(query.Length==0){
    results.Children.Add(Text("输入中英文问题，结合页码、幻灯片、正文块、单元格或行号核对原文。",14,true));
@@ -228,6 +230,8 @@ public sealed partial class MainWindow : Window {
     Identify(mode,"SearchMode","检索方式");mode.SelectionChanged+=async(_,_)=>await SaveControl(mode,new{search_mode=mode.SelectedIndex switch{1=>"keyword",2=>"semantic",_=>"hybrid"}});
     Body.Children.Add(Card(Stack(Row(Text("返回片段数（Top K）",16),top),Row(Text("检索方式",16),mode))));
     Note("数字输入在按回车或离开输入框时保存。");
+  SettingsSection("实验性功能");
+    Body.Children.Add(Card(Row(Stack(Text("财务模型指标检索",16),Text("让 AI 按年度查找 Excel 模型中的公司和分部指标，并引用原表单元格。",14,true)),SettingToggle("experimental_model_lookup",false,"ExperimentalModelLookup","财务模型指标检索"))));
   SettingsSection("资料与存储");
     Heading("资料同步");
     Body.Children.Add(Card(Stack(

@@ -248,6 +248,8 @@ class Engine:
                     pending = self.pending_sync
                     self.pending_sync = False
                 if pending and not self.stopping.is_set(): self.sync()
+        if name == "lookup_model_metric":
+            return self.library.lookup_model_metric(**args)
         names = {"search_documents": self.library.search_documents,
                  "search_passages": self.library.search,
                  "read_document": self.library.read_document,

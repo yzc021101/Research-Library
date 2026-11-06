@@ -36,7 +36,7 @@ try:
  checks['source_and_index_preserved']=h['original_path']==str(f) and f.read_text()=='ReleaseFinal 3200 Gbps'
  checks['snapshot_removed']=req('/storage/status',{})['categories']['snapshots']['bytes']==0
  probe=subprocess.run([str(engine),'check_mcp'],env=env,capture_output=True,text=True,timeout=60)
- checks['mcp_handshake']=probe.returncode==0 and json.loads(probe.stdout)['tool_count']==7
+ checks['mcp_handshake']=probe.returncode==0 and json.loads(probe.stdout)['tool_count']==8
 finally:
  try:req('/shutdown',{})
  except Exception:pass

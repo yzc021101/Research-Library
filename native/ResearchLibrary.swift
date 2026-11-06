@@ -6,6 +6,7 @@ struct Preferences: Codable, Equatable {
     var sourceFolders: [String] = []
     var topK = 8
     var searchMode = "hybrid"
+    var experimentalModelLookup = false
     var largeFileMode = false
     var autoScan = true
     var scanInterval = 30
@@ -17,6 +18,7 @@ struct Preferences: Codable, Equatable {
     var cacheRetentionDays = 30
     enum CodingKeys: String, CodingKey {
         case sourceFolders = "source_folders", topK = "top_k", searchMode = "search_mode"
+        case experimentalModelLookup = "experimental_model_lookup"
         case largeFileMode = "large_file_mode"
         case autoScan = "auto_scan", scanInterval = "scan_interval"
         case automaticUpdates = "automatic_updates"
@@ -29,6 +31,7 @@ struct Preferences: Codable, Equatable {
         sourceFolders = try c.decodeIfPresent([String].self, forKey: .sourceFolders) ?? []
         topK = try c.decodeIfPresent(Int.self, forKey: .topK) ?? 8
         searchMode = try c.decodeIfPresent(String.self, forKey: .searchMode) ?? "hybrid"
+        experimentalModelLookup = try c.decodeIfPresent(Bool.self, forKey: .experimentalModelLookup) ?? false
         largeFileMode = try c.decodeIfPresent(Bool.self, forKey: .largeFileMode) ?? false
         autoScan = try c.decodeIfPresent(Bool.self, forKey: .autoScan) ?? true
         scanInterval = try c.decodeIfPresent(Int.self, forKey: .scanInterval) ?? 30
@@ -639,6 +642,7 @@ struct MainView: View {
                     Text("最多返回 \(m.preferences.topK) 个片段")
                 }.font(.callout).foregroundStyle(.secondary)
             }
+            if m.preferences.experimentalModelLookup { card { ModelMetricView(m: m) } }
             if m.searching {
                 card { HStack { ProgressView().controlSize(.small); Text("正在检索…").foregroundStyle(.secondary) } }
             } else if !m.hasSearched || m.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -771,6 +775,9 @@ struct SettingsView: View {
                         Text("语义检索").tag("semantic")
                     }
                 } header: { Text("检索") } footer: { Text("App 与 MCP 共用默认值，单次 MCP 请求可另行指定。") }
+                Section {
+                    Toggle("财务模型指标检索", isOn: $m.preferences.experimentalModelLookup)
+                } header: { Text("实验性功能") } footer: { Text("让 AI 按年度查找 Excel 模型中的公司和分部指标，并引用原表单元格。") }
                 Section("模型") { LabeledContent("当前模型", value: m.activeModelName) }
             case "mcp":
                 MCPConnectionView(m: m)

@@ -343,7 +343,7 @@ class Library(StorageMixin):
         with self.lock:
             sources = [dict(x) for x in self.db.execute("SELECT * FROM sources ORDER BY path")]
             docs = self.active_docs()
-            return {"software_license": "AGPL-3.0-only", "source_code_url": "https://github.com/yzc021101/Research-Library/tree/v0.6.13", "root": str(ROOT), "inbox": str(INBOX), "active_documents": len(docs),
+            return {"software_license": "AGPL-3.0-only", "source_code_url": "https://github.com/yzc021101/Research-Library/tree/v0.6.14", "root": str(ROOT), "inbox": str(INBOX), "active_documents": len(docs),
                     "supported_formats": sorted(SUPPORTED),
                     "search_suggestions": search_suggestions(docs.values()),
                     "stored_versions": self.db.execute("SELECT count(*) FROM documents").fetchone()[0],
@@ -381,6 +381,35 @@ class Library(StorageMixin):
             if d['file_format'] != 'pdf': d['page_count'] = None
             out[d["doc_id"]] = d
         return out
+
+    def lookup_model_metric(self, company_terms, metric, year, institution=None, doc_id=None, period_basis=None):
+        if not self.settings().get("experimental_model_lookup",False):
+            return {"status":"disabled","message":"请在检索设置中开启实验性财务模型指标检索。"}
+        from model_discovery import query_library
+        if not self.lock.acquire(timeout=0.05):
+            return {"status":"busy","retryable":True,"message":"资料库正在处理其他请求，请稍后重试。"}
+        try:
+            rows = self.db.execute("""
+                SELECT s.path, d.doc_id, d.sha256, d.metadata FROM sources s
+                JOIN documents d USING(doc_id) WHERE s.state IN ('ready','partial')
+                AND json_extract(d.metadata, '$.file_format') IN ('xls','xlsx','xlsm')
+                AND (? IS NULL OR d.doc_id = ?) ORDER BY s.path
+            """, (doc_id, doc_id)).fetchall()
+        finally:
+            self.lock.release()
+        roots = self.roots()
+        docs = []
+        for row in rows:
+            path = (INBOX / row['path']).resolve()
+            if any(path.is_relative_to(root) for root in roots):
+                docs.append({**json.loads(row['metadata']), 'file_name':path.name,
+                             'doc_id':row['doc_id'], 'sha256':row['sha256'],
+                             'original_path':str(path), 'citation_status':'indexed'})
+        # Reading and verifying the selected workbook does not occupy the import lock.
+        from model_response import describe
+        result=query_library(docs,company_terms,metric,year,institution,doc_id,period_basis)
+        result['message']=describe(result)
+        return result
 
     def search_documents(self, query="", **filters):
         with self.lock:

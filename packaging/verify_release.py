@@ -52,7 +52,7 @@ try:
   assert '800 Gbps' in json.dumps(unit)
  checks['read_units']=True
  probe=subprocess.run([str(engine),'check_mcp'],env=env,capture_output=True,text=True,timeout=50)
- checks['mcp_handshake']=probe.returncode==0 and json.loads(probe.stdout)['tool_count']==7
+ checks['mcp_handshake']=probe.returncode==0 and json.loads(probe.stdout)['tool_count']==8
  # Editing and deleting a source updates keyword results without a model.
  (root/'inbox/test.txt').write_text('ChangedProbe 1600 Gbps',encoding='utf-8');(root/'inbox/test.md').unlink()
  req('/tool',{'name':'sync_library','arguments':{}})

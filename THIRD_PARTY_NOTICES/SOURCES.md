@@ -1,8 +1,10 @@
 # Corresponding source and build provenance
 
-For release v0.6.6, the application source and build scripts are at https://github.com/yzc021101/Research-Library/tree/v0.6.6 . The AGPL license and frontend additional permission are at the repository root. Application binaries are built from this tag; no source modifications were made to PyMuPDF/MuPDF.
+For release v0.6.14, the application source and build scripts are at https://github.com/yzc021101/Research-Library/tree/v0.6.14 . The AGPL license and frontend additional permission are at the repository root. Application binaries are built from this tag; no source modifications were made to PyMuPDF/MuPDF.
 
-Third-party components are unchanged from v0.6.3. Download their matching source assets at https://github.com/yzc021101/Research-Library/releases/tag/v0.6.3 :
+Legacy Excel reading uses xlrd 2.0.2 from https://pypi.org/project/xlrd/2.0.2/ under the accompanying xlrd license.
+
+The following components are unchanged from v0.6.3. Download their matching source assets at https://github.com/yzc021101/Research-Library/releases/tag/v0.6.3 :
 
 - `pymupdf-1.28.2.tar.gz`: official PyPI sdist, includes build scripts and license.
 - `mupdf-1.28.2-source.tar.gz`: official complete MuPDF source including bundled libraries; https://mupdf.com/downloads/archive/mupdf-1.28.2-source.tar.gz .

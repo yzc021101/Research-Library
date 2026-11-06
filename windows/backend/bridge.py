@@ -35,6 +35,7 @@ class BackendProxy:
     def status(self): return self.request("/status")
     def tool(self, name, **arguments): return self.request("/tool", {"name": name, "arguments": arguments})
     def sync(self): return self.tool("sync_library")
+    def lookup_model_metric(self, **args): return self.tool("lookup_model_metric", **args)
     def search_documents(self, query="", **args): return self.tool("search_documents", query=query, **args)
     def search(self, query, top_k=None, mode=None, **args): return self.tool("search_passages", query=query, top_k=top_k, mode=mode, **args)
     def read_document(self, doc_id, start_page=1, end_page=None): return self.tool("read_document", doc_id=doc_id, start_page=start_page, end_page=end_page)
