@@ -2,6 +2,12 @@
 
 [下载最新版](https://github.com/yzc021101/Research-Library/releases/latest)。安装方法和自动更新遇到限流时的处理方式见 [README](README.md#更新与卸载)。
 
+## [v0.6.15](https://github.com/yzc021101/Research-Library/releases/tag/v0.6.15) · 中英文界面
+
+Mac 和 Windows 都可以在首次引导或「设置 → 通用 → 界面语言」中切换语言。切到英文后，MCP 配置步骤和复制给 AI 的验证提示词也会换成英文。原文、文件名和已有连接保持不变。
+
+**English interface** — Choose English in the setup guide or under Settings → General → Language on Mac and Windows. The app remembers your choice, including the language of the MCP setup instructions and test prompt. Document text, file names and existing connections stay unchanged.
+
 ## [v0.6.14](https://github.com/yzc021101/Research-Library/releases/tag/v0.6.14) · 在 Excel 模型里查指标
 
 想找一家公司的 2027 年总收入，过去要先打开模型，认出利润表，再找年份对应的列。现在可以在检索页或 MCP 里指定公司、指标和年份。如果库里有多家券商的模型，可以先挑一份。结果会列出工作表和单元格，方便核对总收入、分部收入以及单位。

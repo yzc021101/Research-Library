@@ -11,11 +11,11 @@ struct SourceTable: Identifiable {
     let columns: [Column]
     let rows: [Row]
     init(_ value: [String: Any]) {
-        title = value["title"] as? String ?? "表格"
+        title = value["title"] as? String ?? tr("表格", "Table")
         context = value["context"] as? String ?? ""
         rows = (value["rows"] as? [[String: Any]] ?? []).enumerated().map { offset, row in
             let cells = (row["cells"] as? [String: [String: Any]] ?? [:]).mapValues { cell in
-                let text = (cell["text"] as? String ?? "") + ((cell["truncated"] as? Bool == true) ? "\n…内容较长，请打开原文件查看完整单元格" : "")
+                let text = (cell["text"] as? String ?? "") + ((cell["truncated"] as? Bool == true) ? tr("\n…内容较长，请打开原文件查看完整单元格", "\n…Open the original file to see the full cell.") : "")
                 let coordinate = cell["coordinate"] as? String ?? ""
                 let format = cell["number_format"] as? String ?? ""
                 let formula = cell["formula"] as? String ?? ""
@@ -58,7 +58,7 @@ struct TableContentView: View {
             ScrollView([.horizontal, .vertical]) {
                 Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                     GridRow {
-                        cell("行", width: 60, header: true)
+                        cell(tr("行", "Row"), width: 60, header: true)
                         ForEach(table.columns) { column in cell(column.label, width: column.width, header: true) }
                     }
                     ForEach(table.rows) { row in
@@ -77,8 +77,8 @@ struct TableContentView: View {
             .frame(maxHeight: preview ? 460 : 340)
             .fixedSize(horizontal: false, vertical: true)
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.15)))
-            .accessibilityLabel("原文表格，\(table.rows.count) 行，\(table.columns.count) 列")
-            Text("左右滚动查看全部列；空白格保持为空。公式显示已保存的结果，未重新计算；悬停可查看公式及数字格式。")
+            .accessibilityLabel(tr("原文表格，\(table.rows.count) 行，\(table.columns.count) 列", "Source table, \(table.rows.count) rows, \(table.columns.count) columns"))
+            Text(tr("左右滚动查看全部列；空白格保持为空。公式显示已保存的结果，未重新计算；悬停可查看公式及数字格式。", "Scroll horizontally to see all columns. Blank cells stay empty. Formulas show saved results without recalculation. Hover to see formulas and number formats."))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

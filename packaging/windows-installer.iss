@@ -1,12 +1,12 @@
-#define AppVersion "0.6.14"
+#define AppVersion "0.6.15"
 [Setup]
 AppId={{4632A797-83A8-460E-A78D-5370CBA5C2F7}
-AppName=投研纵览
+AppName={cm:ProductName}
 AppVersion={#AppVersion}
 AppPublisher=research_library contributors
 AppPublisherURL=https://github.com/yzc021101/Research-Library
 DefaultDirName={localappdata}\Programs\research_library
-DefaultGroupName=投研纵览
+DefaultGroupName={cm:ProductName}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -27,16 +27,29 @@ RestartApplications=no
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
+[CustomMessages]
+english.ProductName=Research Library
+chinesesimplified.ProductName=投研纵览
+english.AddStart=Create a Start menu shortcut
+chinesesimplified.AddStart=创建开始菜单快捷方式
+english.AddDesktop=Create a desktop shortcut
+chinesesimplified.AddDesktop=创建桌面快捷方式
+english.ShortcutGroup=Shortcuts
+chinesesimplified.ShortcutGroup=快捷方式
+english.LaunchApp=Open Research Library
+chinesesimplified.LaunchApp=打开投研纵览
+english.CloseClients=Research Library or its MCP server is still in use. Close connected AI clients and try uninstalling again.
+chinesesimplified.CloseClients=投研纵览或其 MCP 仍在使用。请关闭调用它的 AI 客户端后重新卸载。
 [Tasks]
-Name: "startmenu"; Description: "创建开始菜单快捷方式"; GroupDescription: "快捷方式："
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
+Name: "startmenu"; Description: "{cm:AddStart}"; GroupDescription: "{cm:ShortcutGroup}"
+Name: "desktopicon"; Description: "{cm:AddDesktop}"; GroupDescription: "{cm:ShortcutGroup}"; Flags: unchecked
 [Files]
 Source: "..\build\release\research_library\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
-Name: "{userprograms}\投研纵览"; Filename: "{app}\app\ResearchLibrary.Windows.exe"; WorkingDir: "{app}\app"; Tasks: startmenu
-Name: "{userdesktop}\投研纵览"; Filename: "{app}\app\ResearchLibrary.Windows.exe"; WorkingDir: "{app}\app"; Tasks: desktopicon
+Name: "{userprograms}\{cm:ProductName}"; Filename: "{app}\app\ResearchLibrary.Windows.exe"; WorkingDir: "{app}\app"; Tasks: startmenu
+Name: "{userdesktop}\{cm:ProductName}"; Filename: "{app}\app\ResearchLibrary.Windows.exe"; WorkingDir: "{app}\app"; Tasks: desktopicon
 [Run]
-Filename: "{app}\app\ResearchLibrary.Windows.exe"; Description: "打开投研纵览"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\app\ResearchLibrary.Windows.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
@@ -52,7 +65,7 @@ begin
     if FileExists(AppFolder + '\ResearchLibrary.Windows.exe') then begin
       if not Exec(AppFolder + '\ResearchLibrary.Windows.exe', '--prepare-uninstall', AppFolder,
         SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
-        RaiseException('投研纵览或其 MCP 仍在使用。请关闭调用它的 AI 客户端后重新卸载。');
+        RaiseException(CustomMessage('CloseClients'));
     end;
     LoadStringsFromFile(AppFolder + '\installed-files.txt', ManagedFiles);
     Expected := '"' + AppFolder + '\ResearchLibrary.Windows.exe" --background';

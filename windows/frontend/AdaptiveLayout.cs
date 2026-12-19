@@ -26,12 +26,13 @@ internal static class AdaptiveLayout {
   grid.SizeChanged+=(_,e)=>Reflow(e.NewSize.Width);
  }
  public static Grid Actions(IReadOnlyList<Button> buttons){
-  double preferred=buttons.Count*140+Math.Max(0,buttons.Count-1)*8;
+  double buttonWidth=I18n.English?180:140;
+  double preferred=buttons.Count*buttonWidth+Math.Max(0,buttons.Count-1)*8;
   var grid=new Grid{ColumnSpacing=8,RowSpacing=8,Width=preferred,Tag=preferred,HorizontalAlignment=HorizontalAlignment.Right};
   foreach(var button in buttons){button.HorizontalAlignment=HorizontalAlignment.Stretch;grid.Children.Add(button);}
   int previous=0;
   void Reflow(double width){
-   int columns=Math.Max(1,Math.Min(buttons.Count,(int)((width+8)/148)));
+   int columns=Math.Max(1,Math.Min(buttons.Count,(int)((width+8)/(buttonWidth+8))));
    if(columns==previous)return;previous=columns;
    grid.ColumnDefinitions.Clear();grid.RowDefinitions.Clear();
    for(int i=0;i<columns;i++)grid.ColumnDefinitions.Add(new());

@@ -11,10 +11,10 @@ public sealed partial class MainWindow {
   foreach(var item in data["tables"]?.AsArray()??new JsonArray()){
    if(item is null)continue;
    var columns=item["columns"]?.AsArray()??new JsonArray();var rows=item["rows"]?.AsArray()??new JsonArray();
-   content.Children.Add(Text(S(item,"title","表格"),16));
+   content.Children.Add(Text(S(item,"title",I18n.T("表格", "Table")),16));
    if(S(item,"context").Length>0)content.Children.Add(Text(S(item,"context"),13,true));
    var grid=new Grid{HorizontalAlignment=HorizontalAlignment.Left};
-   Identify(grid,"SourceTable","原文表格");
+   Identify(grid,"SourceTable",I18n.T("原文表格", "Source table"));
    grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(60)});
    foreach(var col in columns){string key=S(col,"key");int longest=rows.Select(r=>S(r?["cells"]?[key],"text").Length).DefaultIfEmpty(0).Max();
     grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(longest>45?260:longest>16?200:140)});}
@@ -25,20 +25,20 @@ public sealed partial class MainWindow {
     if(detail.Length>0)ToolTipService.SetToolTip(border,detail);
     Grid.SetRow(border,row);Grid.SetColumn(border,col);grid.Children.Add(border);
    }
-   AddCell("行",0,0,true);
+   AddCell(I18n.T("行", "Row"),0,0,true);
    for(int c=0;c<columns.Count;c++)AddCell(S(columns[c],"label"),0,c+1,true);
    for(int r=0;r<rows.Count;r++){
     AddCell(S(rows[r],"index"),r+1,0,true);
     for(int c=0;c<columns.Count;c++){
      var cell=rows[r]?["cells"]?[S(columns[c],"key")];string value=S(cell,"text");
-     if(cell?["truncated"]?.GetValue<bool>()==true)value+="\n…内容较长，请打开原文件查看完整单元格";
+     if(cell?["truncated"]?.GetValue<bool>()==true)value+=I18n.T("\n…内容较长，请打开原文件查看完整单元格", "\n…Open the original file to see the full cell.");
      AddCell(value,r+1,c+1,false,S(cell,"coordinate")+" · "+S(cell,"number_format")+" · "+S(cell,"formula"));
     }
    }
    var scroll=new ScrollViewer{Content=grid,MaxHeight=preview?460:340,HorizontalScrollMode=ScrollMode.Enabled,VerticalScrollMode=ScrollMode.Enabled,
     HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Padding=new Thickness(0,0,16,16)};
-   Identify(scroll,"SourceTableScroll","滚动原文表格");content.Children.Add(scroll);
-   content.Children.Add(Text("左右滚动查看全部列；空白格保持为空。公式显示已保存的结果，未重新计算；悬停可查看公式及数字格式。",13,true));
+   Identify(scroll,"SourceTableScroll",I18n.T("滚动原文表格", "Scroll source table"));content.Children.Add(scroll);
+   content.Children.Add(Text(I18n.T("左右滚动查看全部列；空白格保持为空。公式显示已保存的结果，未重新计算；悬停可查看公式及数字格式。", "Scroll horizontally to see all columns. Blank cells stay empty. Formulas show saved results without recalculation. Hover to see formulas and number formats."),13,true));
   }
   return content;
  }

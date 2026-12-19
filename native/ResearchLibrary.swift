@@ -45,24 +45,29 @@ struct Preferences: Codable, Equatable {
 }
 
 struct Passage: Identifiable {
-    let id: String, docID: String, title: String, text: String, source: String, date: String, path: String
+    let id: String, docID: String, text: String, path: String
+    private let originalTitle: String?, originalDate: String?, originalSource: String?, originalLocation: String?
+    var title: String { originalTitle ?? tr("未命名文档", "Untitled document") }
+    var source: String { originalSource ?? tr("本地资料", "Local file") }
+    var date: String { originalDate ?? tr("日期未标注", "No date") }
+    var location: String { originalLocation.map(ServiceText.location) ?? tr("PDF 第 \(page) 页", "PDF page \(page)") }
     let page: Int
-    let fileFormat: String, location: String
+    let fileFormat: String
     let review: Bool
     let tables: [SourceTable]
     init(_ d: [String: Any]) {
         id = d["chunk_id"] as? String ?? UUID().uuidString
         docID = d["doc_id"] as? String ?? ""
-        title = d["title"] as? String ?? "未命名文档"
+        originalTitle = d["title"] as? String
         let warning = d["citation_warning"] as? String
         tables = SourceTable.parse(d["tables"])
         text = (warning.map { "⚠ " + $0 + "\n\n" } ?? "") + (d["display_text"] as? String ?? d["text"] as? String ?? "")
-        source = d["institution"] as? String ?? "本地资料"
-        date = d["publication_date_display"] as? String ?? d["published_date"] as? String ?? "日期未标注"
+        originalSource = d["institution"] as? String
+        originalDate = d["publication_date_display"] as? String ?? d["published_date"] as? String
         path = d["original_path"] as? String ?? ""
         page = d["unit_index"] as? Int ?? d["pdf_page"] as? Int ?? 1
         fileFormat = d["file_format"] as? String ?? "pdf"
-        location = (d["location"] as? [String: Any])?["label"] as? String ?? "PDF 第 \(page) 页"
+        originalLocation = (d["location"] as? [String: Any])?["label"] as? String
         review = d["needs_review"] as? Bool ?? false
     }
 }
@@ -87,6 +92,21 @@ struct ModelOption: Identifiable, Decodable {
     let updater: AppUpdater
     @Published var preferences = Preferences()
     @Published var selected = "overview"
+    @Published private(set) var language = InterfaceLanguage.choice
+    var onLanguageChanged: (() -> Void)?
+    func setLanguage(_ value: String) {
+        guard language != value else { return }
+        do {
+            try value.write(to: InterfaceLanguage.file(root), atomically: true, encoding: .utf8)
+            InterfaceLanguage.choice = value
+            language = value
+            message = nil
+            if ["尚未同步", "Not synced yet", "等待首次同步", "Waiting for first sync"].contains(lastSync) {
+                lastSync = tr("等待首次同步", "Waiting for first sync")
+            }
+            onLanguageChanged?()
+        } catch { message = error.localizedDescription }
+    }
     @Published var settingsPane = "general"
     var openSources: (() -> Void)?
     var openOnboarding: (() -> Void)?
@@ -103,7 +123,7 @@ struct ModelOption: Identifiable, Decodable {
     @Published var requestingModel = false
     var modelBusy: Bool { requestingModel || ["starting", "downloading", "indexing", "ready"].contains(modelJob["phase"] as? String ?? "") }
     var activeModelName: String { models.first { $0.active }?.name ?? "Multilingual MiniLM L12" }
-    @Published var lastSync = "尚未同步"
+    @Published var lastSync = tr("尚未同步", "Not synced yet")
     @Published var files: [[String: Any]] = []
     private var messageDismissTask: Task<Void, Never>?
     private var lastServiceError: String?
@@ -149,8 +169,8 @@ struct ModelOption: Identifiable, Decodable {
         if preferences.startServiceOnLaunch { Task { await start() } }
     }
     var settingsURL: URL { root.appendingPathComponent("data/settings.json") }
-    var stateLabel: String { starting ? "正在启动" : (running ? (busy ? "正在整理资料" : "服务运行中") : "服务已停止") }
-    var modeLabel: String { ["hybrid":"混合检索", "keyword":"关键词检索", "semantic":"语义检索"][preferences.searchMode] ?? "混合检索" }
+    var stateLabel: String { starting ? tr("正在启动", "Starting") : (running ? (busy ? tr("正在整理资料", "Indexing") : tr("服务运行中", "Service running")) : tr("服务已停止", "Service stopped")) }
+    var modeLabel: String { ["hybrid":tr("混合检索", "Hybrid search"), "keyword":tr("关键词检索", "Keyword search"), "semantic":tr("语义检索", "Semantic search")][preferences.searchMode] ?? tr("混合检索", "Hybrid search") }
     var visibleFiles: [[String: Any]] { files.filter { $0["state"] as? String != "missing" } }
     var failedCount: Int { files.filter { $0["state"] as? String == "failed" }.count }
 
@@ -158,7 +178,7 @@ struct ModelOption: Identifiable, Decodable {
         do {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(preferences).write(to: settingsURL, options: .atomic)
-        } catch { message = "保存设置失败：\(error.localizedDescription)" }
+        } catch { message = tr("保存设置失败：\(error.localizedDescription)", "Couldn’t save settings: \(error.localizedDescription)") }
     }
     func save() {
         persist()
@@ -178,7 +198,7 @@ struct ModelOption: Identifiable, Decodable {
         let configData = try Data(contentsOf: root.appendingPathComponent("data/service.json"))
         guard let info = try JSONSerialization.jsonObject(with: configData) as? [String: Any],
               let port = info["port"] as? Int, let token = info["token"] as? String,
-              let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { throw Failure("服务连接信息不可用") }
+              let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { throw Failure(tr("服务连接信息不可用", "Service connection details unavailable")) }
         var request = URLRequest(url: url)
         request.timeoutInterval = path == "/status" ? 3 : 180
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -188,7 +208,7 @@ struct ModelOption: Identifiable, Decodable {
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         let result = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        if (response as? HTTPURLResponse)?.statusCode != 200 { throw Failure(result["error"] as? String ?? "请求失败") }
+        if (response as? HTTPURLResponse)?.statusCode != 200 { throw Failure(ServiceText.message(result["error"] as? String ?? tr("请求失败", "Request failed"))) }
         return result
     }
     func post(_ path: String, _ payload: [String: Any] = [:]) async throws -> [String: Any] {
@@ -199,7 +219,7 @@ struct ModelOption: Identifiable, Decodable {
         busy = true
         do {
             let result = try await post("/imports/retry", path.map { ["path": $0] } ?? [:])
-            message = result["accepted"] as? Bool == true ? "已开始重试未完整入库文件" : "请等待当前任务完成后重试"
+            message = result["accepted"] as? Bool == true ? tr("已开始重试未完整入库文件", "Retrying incomplete imports") : tr("请等待当前任务完成后重试", "Wait for the current task to finish and try again.")
         } catch { message = error.localizedDescription }
         await refresh()
     }
@@ -212,7 +232,7 @@ struct ModelOption: Identifiable, Decodable {
             let file = progress["file"] as? String ?? ""
             let index = progress["file_index"] as? Int ?? 0
             let total = progress["file_total"] as? Int ?? 0
-            let detail = stage == "ocr" ? "识别图片 \(progress["image"] as? Int ?? 0)" : (stage == "embedding" ? "建立检索索引" : (stage == "converting" ? "转换旧版 Office" : "读取资料"))
+            let detail = stage == "ocr" ? tr("识别图片 \(progress["image"] as? Int ?? 0)", "Recognizing image \(progress["image"] as? Int ?? 0)") : (stage == "embedding" ? tr("建立检索索引", "Building search index") : (stage == "converting" ? tr("转换旧版 Office", "Converting legacy Office files") : tr("读取资料", "Reading files")))
             syncProgress = busy ? "\(index)/\(total) · \(file) · \(detail)" : ""
             docCount = s["active_documents"] as? Int ?? 0
             chunkCount = s["chunk_count"] as? Int ?? 0
@@ -223,7 +243,7 @@ struct ModelOption: Identifiable, Decodable {
             if let list = s["models"], let data = try? JSONSerialization.data(withJSONObject: list), let values = try? JSONDecoder().decode([ModelOption].self, from: data) { models = values }
             modelJob = s["model_job"] as? [String: Any] ?? [:]
             componentInfo = s["components"] as? [String: Any] ?? [:]
-            lastSync = s["last_sync"] as? String ?? "等待首次同步"
+            lastSync = s["last_sync"] as? String ?? tr("等待首次同步", "Waiting for first sync")
             let serviceError = s["last_error"] as? String
             if let error = serviceError, error != lastServiceError { message = error }
             lastServiceError = serviceError
@@ -238,7 +258,7 @@ struct ModelOption: Identifiable, Decodable {
         defer { starting = false; didChangeStatus?() }
         let executable = AppRuntime.executable(root: root)
         guard FileManager.default.isExecutableFile(atPath: executable.path) else {
-            message = "运行环境缺失。请在设置 → 模型 → 运行环境与可选组件中下载完整安装包。"; return
+            message = tr("运行环境缺失。请在设置 → 模型 → 运行环境与可选组件中下载完整安装包。", "Runtime missing. Go to Settings → Models → Runtime and optional components to download the full installer."); return
         }
         let process = Process()
         process.executableURL = executable
@@ -256,14 +276,14 @@ struct ModelOption: Identifiable, Decodable {
         let handle = try? FileHandle(forWritingTo: log); _ = try? handle?.seekToEnd()
         process.standardOutput = handle; process.standardError = handle
         do { try process.run(); worker = process }
-        catch { message = "启动失败：\(error.localizedDescription)"; return }
+        catch { message = tr("启动失败：\(error.localizedDescription)", "Couldn’t start: \(error.localizedDescription)"); return }
         for _ in 0..<40 {
             try? await Task.sleep(for: .milliseconds(250))
             await refresh()
             if running { return }
             if !process.isRunning { break }
         }
-        message = "服务未能启动，请查看运行日志。"
+        message = tr("服务未能启动，请查看运行日志。", "The service couldn’t start. Check the service log.")
     }
     func stop() async {
         do { _ = try await post("/shutdown") } catch { }
@@ -286,7 +306,7 @@ struct ModelOption: Identifiable, Decodable {
     }
     func search() async {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        guard running else { message = "先启动本地服务，再检索资料。"; return }
+        guard running else { message = tr("先启动本地服务，再检索资料。", "Start the local service to search."); return }
         searching = true; message = nil; hasSearched = true
         let begun = Date()
         defer { searching = false; searchSeconds = Date().timeIntervalSince(begun) }
@@ -297,7 +317,7 @@ struct ModelOption: Identifiable, Decodable {
         } catch { hits = []; message = error.localizedDescription }
     }
     func cancelSync() async {
-        do { _ = try await post("/sync/cancel"); message = "正在取消同步，已完成的文档会保留。" }
+        do { _ = try await post("/sync/cancel"); message = tr("正在取消同步，已完成的文档会保留。", "Canceling sync. Imported documents will be kept.") }
         catch { message = error.localizedDescription }
     }
     func showPage(_ hit: Passage) async {
@@ -311,18 +331,18 @@ struct ModelOption: Identifiable, Decodable {
                 let warnings = document["extraction_warnings"] as? [String] ?? []
                 if let path = d["image_path"] as? String { preview = NSImage(contentsOfFile: path) }
                 previewTables = SourceTable.parse(unit["tables"])
-                previewText = (unit["display_text"] as? String ?? unit["text"] as? String ?? "") + (warnings.isEmpty ? "" : "\n\n—— 读取说明 ——\n" + warnings.joined(separator: "\n"))
+                previewText = (unit["display_text"] as? String ?? unit["text"] as? String ?? "") + (warnings.isEmpty ? "" : tr("\n\n—— 读取说明 ——\n", "\n\n—— Reading notes ——\n") + warnings.map(ServiceText.message).joined(separator: "\n"))
                 return
             }
             let d = try await post("/tool", ["name":"read_page", "arguments":["doc_id":hit.docID,"pdf_page":hit.page,"render":true]])
             if let path = d["image_path"] as? String {
-                preview = NSImage(contentsOfFile: path); previewTitle = "第 \(hit.page) 页 · \(hit.title)"
+                preview = NSImage(contentsOfFile: path); previewTitle = tr("第 \(hit.page) 页 · \(hit.title)", "Page \(hit.page) · \(hit.title)")
             }
         } catch { message = error.localizedDescription }
     }
     func addFolder() {
         let panel = NSOpenPanel()
-        panel.title = "选择资料文件夹"; panel.message = "支持 PDF、Word（DOC/DOCX）、PPT（PPT/PPTX）、Excel（XLS/XLSX）、TXT、MD、RTF、CSV、TSV。原文件只读，索引和缓存保存在资料库目录。"
+        panel.title = tr("选择资料文件夹", "Choose a source folder"); panel.message = tr("支持 PDF、Word（DOC/DOCX）、PPT（PPT/PPTX）、Excel（XLS/XLSX）、TXT、MD、RTF、CSV、TSV。原文件只读，索引和缓存保存在资料库目录。", "Supports PDF, Word (DOC/DOCX), PowerPoint (PPT/PPTX), Excel (XLS/XLSX), TXT, MD, RTF, CSV and TSV. Original files are read-only. The index and cache stay in your library.")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
         if panel.runModal() == .OK {
             for url in panel.urls where !preferences.sourceFolders.contains(url.path) { preferences.sourceFolders.append(url.path) }
@@ -330,9 +350,9 @@ struct ModelOption: Identifiable, Decodable {
         }
     }
     func removeFolder(_ path: String) { preferences.sourceFolders.removeAll { $0 == path }; save() }
-    func reveal(_ path: String) { guard !path.isEmpty else { message = "原文件已变化或不可用，请先同步资料。"; return }; NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+    func reveal(_ path: String) { guard !path.isEmpty else { message = tr("原文件已变化或不可用，请先同步资料。", "The original file changed or is unavailable. Sync first."); return }; NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
     func switchModel(_ id: String) async {
-        guard running else { message = "请先启动服务。"; return }
+        guard running else { message = tr("请先启动服务。", "Start the service first."); return }
         requestingModel = true
         defer { requestingModel = false }
         do { _ = try await post("/models/switch", ["model": id]); await refresh() }
@@ -352,7 +372,7 @@ struct ModelOption: Identifiable, Decodable {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
             updateLoginStatus()
-        } catch { updateLoginStatus(); message = "登录项设置未完成：\(error.localizedDescription)" }
+        } catch { updateLoginStatus(); message = tr("登录项设置未完成：\(error.localizedDescription)", "Couldn’t update login items: \(error.localizedDescription)") }
     }
     struct Failure: LocalizedError { let text: String; init(_ text: String) { self.text = text }; var errorDescription: String? { text } }
 }
@@ -364,16 +384,16 @@ struct MainView: View {
     @State private var partialRecordsExpanded = true
     @State private var skippedRecordsExpanded = false
     @State private var readyRecordsExpanded = false
-    var title: String { ["overview":"概览", "sources":"资料来源", "search":"检索资料", "mcp":"MCP 接入"][m.selected] ?? "资料库" }
+    var title: String { ["overview":tr("概览", "Overview"), "sources":tr("资料来源", "Sources"), "search":tr("检索资料", "Search"), "mcp":tr("MCP 接入", "MCP setup")][m.selected] ?? tr("资料库", "Library") }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             List(selection: Binding<String?>(get: { m.selected }, set: { if let value = $0 { m.selected = value } })) {
-                Section("资料库") {
-                    Label("概览", systemImage: "books.vertical").tag("overview")
-                    Label("资料来源", systemImage: "folder").tag("sources")
-                    Label("检索资料", systemImage: "magnifyingglass").tag("search")
-                    Label("MCP 接入", systemImage: "point.3.connected.trianglepath.dotted").tag("mcp")
+                Section(tr("资料库", "Library")) {
+                    Label(tr("概览", "Overview"), systemImage: "books.vertical").tag("overview")
+                    Label(tr("资料来源", "Sources"), systemImage: "folder").tag("sources")
+                    Label(tr("检索资料", "Search"), systemImage: "magnifyingglass").tag("search")
+                    Label(tr("MCP 接入", "MCP setup"), systemImage: "point.3.connected.trianglepath.dotted").tag("mcp")
                 }
             }
             .listStyle(.sidebar)
@@ -381,16 +401,16 @@ struct MainView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 5) {
                     Label(m.stateLabel, systemImage: m.running ? "checkmark.circle" : "pause.circle")
-                    Text("\(m.docCount) 份文档").foregroundStyle(.secondary)
+                    Text(tr("\(m.docCount) 份文档", "Documents: \(m.docCount)")).foregroundStyle(.secondary)
                 }.font(.caption).frame(maxWidth: .infinity, alignment: .leading).padding()
             }
         } detail: {
             VStack(spacing: 0) {
                 if let error = m.message {
                     HStack {
-                        Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+                        Label(ServiceText.message(error), systemImage: "exclamationmark.triangle").textSelection(.enabled)
                         Spacer()
-                        Button("关闭提示", systemImage: "xmark") { m.message = nil }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                        Button(tr("关闭提示", "Dismiss"), systemImage: "xmark") { m.message = nil }.labelStyle(.iconOnly).buttonStyle(.borderless)
                     }.font(.callout).padding().background(.quaternary)
                     Divider()
                 }
@@ -407,12 +427,12 @@ struct MainView: View {
                     if m.busy {
                         ProgressView().controlSize(.small)
                             .frame(width: 32, height: 28).padding(.horizontal, 4)
-                            .accessibilityLabel("正在同步资料").help(m.syncProgress)
-                        Button("取消同步", systemImage: "xmark.circle") { Task { await m.cancelSync() } }
+                            .accessibilityLabel(tr("正在同步资料", "Syncing files")).help(m.syncProgress)
+                        Button(tr("取消同步", "Cancel sync"), systemImage: "xmark.circle") { Task { await m.cancelSync() } }
                     }
-                    Button("添加文件夹", systemImage: "folder.badge.plus") { m.addFolder() }
-                    Button("立即同步", systemImage: "arrow.clockwise") { Task { await m.sync() } }.disabled(m.busy || m.starting)
-                    Button(m.running ? "停止服务" : "启动服务", systemImage: m.running ? "stop.circle" : "play.circle") {
+                    Button(tr("添加文件夹", "Add folder"), systemImage: "folder.badge.plus") { m.addFolder() }
+                    Button(tr("立即同步", "Sync now"), systemImage: "arrow.clockwise") { Task { await m.sync() } }.disabled(m.busy || m.starting)
+                    Button(m.running ? tr("停止服务", "Stop service") : tr("启动服务", "Start service"), systemImage: m.running ? "stop.circle" : "play.circle") {
                         Task { if m.running { await m.stop() } else { await m.start() } }
                     }.disabled(m.starting)
                 }
@@ -428,16 +448,16 @@ struct MainView: View {
                 HStack {
                     Text(m.previewTitle).font(.headline).lineLimit(1)
                     Spacer()
-                    Button("完成") { m.preview = nil; m.previewText = nil }.keyboardShortcut(.cancelAction)
+                    Button(tr("完成", "Done")) { m.preview = nil; m.previewText = nil }.keyboardShortcut(.cancelAction)
                 }.padding()
                 Divider()
                 if let text = m.previewText {
                     ScrollView(.vertical) {
                         VStack(alignment: .leading, spacing: 20) {
                             if let image = m.preview {
-                                Text("内嵌图片 · 请核对下方 OCR 文字").font(.headline)
+                                Text(tr("内嵌图片 · 请核对下方 OCR 文字", "Embedded image · Check the OCR text below")).font(.headline)
                                 Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity)
-                                Text("图片预览已应用裁剪和旋转，不代表整页排版。").font(.callout).foregroundStyle(.secondary)
+                                Text(tr("图片预览已应用裁剪和旋转，不代表整页排版。", "The preview reflects cropping and rotation. Open the original to see the page layout.")).font(.callout).foregroundStyle(.secondary)
                                 Divider()
                             }
                             ForEach(m.previewTables) { table in TableContentView(table: table, preview: true) }
@@ -480,9 +500,9 @@ struct MainView: View {
     var overview: some View {
         page {
             HStack(spacing: 16) {
-                stat(m.docCount, "已收录文档", "doc.text")
-                stat(m.preferences.sourceFolders.count, "资料文件夹", "folder")
-                stat(m.preferences.topK, "返回片段 · Top K", "text.alignleft")
+                stat(m.docCount, tr("已收录文档", "Documents"), "doc.text")
+                stat(m.preferences.sourceFolders.count, tr("资料文件夹", "Source folders"), "folder")
+                stat(m.preferences.topK, tr("返回片段 · Top K", "Passages · Top K"), "text.alignleft")
             }
             card {
                 HStack(alignment: .top, spacing: 16) {
@@ -490,15 +510,15 @@ struct MainView: View {
                         .font(.largeTitle).foregroundStyle(Color.accentColor)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(m.stateLabel).font(.title3.weight(.semibold))
-                        Text(m.running ? "App 与 MCP 共用本地资料库，可从菜单栏随时停止服务。" : "启动服务后可以同步资料和检索原文。")
+                        Text(m.running ? tr("App 与 MCP 共用本地资料库，可从菜单栏随时停止服务。", "The app and MCP share one local library. You can stop the service from the menu bar.") : tr("启动服务后可以同步资料和检索原文。", "Start the service to sync and search your files."))
                             .foregroundStyle(.secondary)
                         if m.busy { Text(m.syncProgress).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
                         HStack {
                             Spacer()
-                            if m.busy { Button("取消同步") { Task { await m.cancelSync() } } }
-                            Button(m.running ? "停止服务" : "启动服务") { Task { if m.running { await m.stop() } else { await m.start() } } }
+                            if m.busy { Button(tr("取消同步", "Cancel sync")) { Task { await m.cancelSync() } } }
+                            Button(m.running ? tr("停止服务", "Stop service") : tr("启动服务", "Start service")) { Task { if m.running { await m.stop() } else { await m.start() } } }
                                 .disabled(m.starting)
-                            Button("立即同步") { Task { await m.sync() } }.disabled(m.busy || m.starting)
+                            Button(tr("立即同步", "Sync now")) { Task { await m.sync() } }.disabled(m.busy || m.starting)
                             if m.busy { ProgressView().controlSize(.small) }
                         }
                     }
@@ -506,32 +526,32 @@ struct MainView: View {
                 }
                 Divider()
                 HStack {
-                    Label(m.modelLoaded ? "模型已载入" : "模型按需载入", systemImage: "cpu")
+                    Label(m.modelLoaded ? tr("模型已载入", "Model loaded") : tr("模型按需载入", "Model loads on demand"), systemImage: "cpu")
                     Spacer()
-                    Text("上次同步：\(m.lastSync)")
+                    Text(tr("上次同步：\(m.lastSync)", "Last sync: \(m.lastSync)"))
                 }.font(.callout).foregroundStyle(.secondary)
             }
             card {
-                Text("检索资料").font(.headline)
-                Text("输入公司、产品或参数，查找相关原文与出处。").foregroundStyle(.secondary)
+                Text(tr("检索资料", "Search")).font(.headline)
+                Text(tr("输入公司、产品或参数，查找相关原文与出处。", "Enter a company, product or specification to find passages and their sources.")).foregroundStyle(.secondary)
                 HStack {
                     Text(m.modeLabel).font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Button("开始检索", systemImage: "magnifyingglass") { m.selected = "search" }.buttonStyle(.borderedProminent)
-                    Button("添加资料文件夹", systemImage: "folder.badge.plus") { m.addFolder() }
+                    Button(tr("开始检索", "Start searching"), systemImage: "magnifyingglass") { m.selected = "search" }.buttonStyle(.borderedProminent)
+                    Button(tr("添加资料文件夹", "Add folder"), systemImage: "folder.badge.plus") { m.addFolder() }
                 }
             }
             card {
-                Label("MCP 接入", systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
-                Text("把资料库连接到 Codex、WorkBuddy、Claude Code 等 AI 工具。").foregroundStyle(.secondary)
+                Label(tr("MCP 接入", "MCP setup"), systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+                Text(tr("把资料库连接到 Codex、WorkBuddy、Claude Code 等 AI 工具。", "Connect your library to Codex, WorkBuddy, Claude Code or another AI client.")).foregroundStyle(.secondary)
                 HStack {
                     Spacer()
-                    Button("查看配置与指南") { m.selected = "mcp" }.buttonStyle(.borderedProminent)
-                    Button("打开接入引导") { m.openOnboarding?() }
+                    Button(tr("查看配置与指南", "View setup guide")) { m.selected = "mcp" }.buttonStyle(.borderedProminent)
+                    Button(tr("打开接入引导", "Open setup guide")) { m.openOnboarding?() }
                 }
             }
             if m.failedCount > 0 {
-                Label("\(m.failedCount) 份文件入库失败，可在资料来源中查看。", systemImage: "exclamationmark.triangle")
+                Label(tr("\(m.failedCount) 份文件入库失败，可在资料来源中查看。", "Failed imports: \(m.failedCount). See Sources for details."), systemImage: "exclamationmark.triangle")
             }
         }
     }
@@ -539,16 +559,16 @@ struct MainView: View {
     var sources: some View {
         page {
             HStack {
-                Text("\(m.preferences.sourceFolders.count) 个来源文件夹").font(.headline)
+                Text(tr("\(m.preferences.sourceFolders.count) 个来源文件夹", "Source folders: \(m.preferences.sourceFolders.count)")).font(.headline)
                 Spacer()
-                Button("添加文件夹…", systemImage: "plus") { m.addFolder() }.buttonStyle(.borderedProminent)
+                Button(tr("添加文件夹…", "Add folder…"), systemImage: "plus") { m.addFolder() }.buttonStyle(.borderedProminent)
             }
             if m.preferences.sourceFolders.isEmpty {
                 card {
-                    Label("添加资料来源", systemImage: "folder").font(.headline)
-                    Text("支持 PDF、DOC/DOCX、PPT/PPTX、XLS/XLSX、TXT、MD、RTF、CSV、TSV，子文件夹也会一并收录。").foregroundStyle(.secondary)
-                    Text("旧版 Office 自动在后台转换，原文件保持不变；转换后的排版、数字和图片请对照原文件。").font(.callout).foregroundStyle(.secondary)
-                    HStack { Spacer(); Button("选择文件夹…") { m.addFolder() } }
+                    Label(tr("添加资料来源", "Add a source"), systemImage: "folder").font(.headline)
+                    Text(tr("支持 PDF、DOC/DOCX、PPT/PPTX、XLS/XLSX、TXT、MD、RTF、CSV、TSV，子文件夹也会一并收录。", "Supports PDF, DOC/DOCX, PPT/PPTX, XLS/XLSX, TXT, MD, RTF, CSV and TSV. Includes subfolders.")).foregroundStyle(.secondary)
+                    Text(tr("旧版 Office 自动在后台转换，原文件保持不变；转换后的排版、数字和图片请对照原文件。", "Legacy Office files are converted in the background. Check layout, numbers and images against the unchanged originals.")).font(.callout).foregroundStyle(.secondary)
+                    HStack { Spacer(); Button(tr("选择文件夹…", "Choose folder…")) { m.addFolder() } }
                 }
             }
             ForEach(m.preferences.sourceFolders, id: \.self) { path in
@@ -559,26 +579,26 @@ struct MainView: View {
                             Text(URL(fileURLWithPath: path).lastPathComponent).font(.headline)
                             Text(path).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                             if !FileManager.default.fileExists(atPath: path) {
-                                Label("文件夹不可访问", systemImage: "exclamationmark.triangle").font(.callout)
+                                Label(tr("文件夹不可访问", "Folder unavailable"), systemImage: "exclamationmark.triangle").font(.callout)
                             }
                         }
                         Spacer()
-                        Button("在 Finder 中打开", systemImage: "arrow.up.forward.square") { m.reveal(path) }.labelStyle(.iconOnly)
-                        Button("移除来源", systemImage: "minus.circle") { m.removeFolder(path) }.labelStyle(.iconOnly).help("保留原文件，停止收录")
+                        Button(tr("在 Finder 中打开", "Open in Finder"), systemImage: "arrow.up.forward.square") { m.reveal(path) }.labelStyle(.iconOnly)
+                        Button(tr("移除来源", "Remove source"), systemImage: "minus.circle") { m.removeFolder(path) }.labelStyle(.iconOnly).help(tr("保留原文件，停止收录", "Stop indexing and keep original files"))
                     }
                 }
             }
-            Text("移除来源只停止收录，保留原文件。").font(.callout).foregroundStyle(.secondary)
+            Text(tr("移除来源只停止收录，保留原文件。", "Removing a source stops indexing and keeps the original files.")).font(.callout).foregroundStyle(.secondary)
             if !m.visibleFiles.isEmpty {
                 card {
-                    Text("入库记录").font(.headline)
-                    importGroup("导入失败", files: m.visibleFiles.filter { $0["state"] as? String == "failed" }, expanded: $failedRecordsExpanded, failed: true)
+                    Text(tr("入库记录", "Import history")).font(.headline)
+                    importGroup(tr("导入失败", "Failed"), files: m.visibleFiles.filter { $0["state"] as? String == "failed" }, expanded: $failedRecordsExpanded, failed: true)
                     Divider()
-                    importGroup("部分入库", files: m.visibleFiles.filter { $0["state"] as? String == "partial" }, expanded: $partialRecordsExpanded, failed: true, partial: true)
+                    importGroup(tr("部分入库", "Partially imported"), files: m.visibleFiles.filter { $0["state"] as? String == "partial" }, expanded: $partialRecordsExpanded, failed: true, partial: true)
                     Divider()
-                    importGroup("已入库", files: m.visibleFiles.filter { $0["state"] as? String == "ready" }, expanded: $readyRecordsExpanded, failed: false)
+                    importGroup(tr("已入库", "Imported"), files: m.visibleFiles.filter { $0["state"] as? String == "ready" }, expanded: $readyRecordsExpanded, failed: false)
                     Divider()
-                    importGroup("已跳过：无可检索文字", files: m.visibleFiles.filter { $0["state"] as? String == "skipped" }, expanded: $skippedRecordsExpanded, failed: false)
+                    importGroup(tr("已跳过：无可检索文字", "Skipped · No searchable text"), files: m.visibleFiles.filter { $0["state"] as? String == "skipped" }, expanded: $skippedRecordsExpanded, failed: false)
                 }
             }
         }
@@ -588,10 +608,10 @@ struct MainView: View {
         DisclosureGroup(isExpanded: expanded) {
             if expanded.wrappedValue {
                 if files.isEmpty {
-                    Text(failed ? "没有失败的导入记录" : "暂无已入库文档").font(.callout).foregroundStyle(.secondary).padding(.top, 8)
+                    Text(failed ? tr("没有失败的导入记录", "No failed imports") : tr("暂无已入库文档", "No documents imported yet")).font(.callout).foregroundStyle(.secondary).padding(.top, 8)
                 } else {
                     if failed {
-                        HStack { Spacer(); Button("重试所有未完整入库文件") { Task { await m.retryImports() } }
+                        HStack { Spacer(); Button(tr("重试所有未完整入库文件", "Retry all incomplete imports")) { Task { await m.retryImports() } }
                             .disabled(m.busy || m.modelBusy).accessibilityIdentifier("RetryAllImports") }
                     }
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -604,12 +624,12 @@ struct MainView: View {
                                         .lineLimit(2).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                                         .help(file["path"] as? String ?? "")
                                     if failed {
-                                        Button("重试") { Task { await m.retryImports(path: file["path"] as? String) } }
+                                        Button(tr("重试", "Retry")) { Task { await m.retryImports(path: file["path"] as? String) } }
                                             .disabled(m.busy || m.modelBusy).accessibilityIdentifier("RetryImport")
                                     }
                                 }
                                 if let error = file["error"] as? String, !error.isEmpty {
-                                    Text(error).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                                    Text(ServiceText.message(error)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                                 }
                             }
                             Divider()
@@ -622,7 +642,7 @@ struct MainView: View {
                 Label(title, systemImage: failed ? "exclamationmark.circle.fill" : "checkmark.circle")
                     .foregroundStyle(failed && !files.isEmpty ? (partial ? Color.orange : Color.red) : Color.primary)
                 Spacer()
-                Text("\(files.count) 份").foregroundStyle(.secondary)
+                Text(tr("\(files.count) 份", "\(files.count) files")).foregroundStyle(.secondary)
             }.font(.headline).padding(.vertical, 4)
         }.accessibilityIdentifier(partial ? "PartialImports" : failed ? "FailedImports" : "ReadyImports")
     }
@@ -631,37 +651,37 @@ struct MainView: View {
         page {
             card {
                 HStack(spacing: 12) {
-                    LibrarySearchField(text: $m.query) { Task { await m.search() } }
+                    LibrarySearchField(text: $m.query) { Task { await m.search() } }.id(m.language)
                         .frame(minWidth: 200, maxWidth: .infinity).frame(height: 26)
-                    Button("检索") { Task { await m.search() } }.buttonStyle(.borderedProminent)
+                    Button(tr("检索", "Search")) { Task { await m.search() } }.buttonStyle(.borderedProminent)
                         .disabled(m.searching || m.query.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 HStack {
                     Text(m.modeLabel)
                     Spacer()
-                    Text("最多返回 \(m.preferences.topK) 个片段")
+                    Text(tr("最多返回 \(m.preferences.topK) 个片段", "Up to \(m.preferences.topK) passages"))
                 }.font(.callout).foregroundStyle(.secondary)
             }
             if m.preferences.experimentalModelLookup { card { ModelMetricView(m: m) } }
             if m.searching {
-                card { HStack { ProgressView().controlSize(.small); Text("正在检索…").foregroundStyle(.secondary) } }
+                card { HStack { ProgressView().controlSize(.small); Text(tr("正在检索…", "Searching…")).foregroundStyle(.secondary) } }
             } else if !m.hasSearched || m.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 card {
-                    Label(m.docCount == 0 ? "先添加研究资料" : "查找原文和参数", systemImage: "doc.text.magnifyingglass").font(.headline)
-                    Text(m.docCount == 0 ? "选择资料文件夹，同步完成后即可检索。" : "输入问题或关键词，结果会保留文件名称、来源和原文位置。")
+                    Label(m.docCount == 0 ? tr("先添加研究资料", "Add research materials") : tr("查找原文和参数", "Find passages and figures"), systemImage: "doc.text.magnifyingglass").font(.headline)
+                    Text(m.docCount == 0 ? tr("选择资料文件夹，同步完成后即可检索。", "Choose a folder and wait for sync to finish before searching.") : tr("输入问题或关键词，结果会保留文件名称、来源和原文位置。", "Enter a question or keywords to see matching files, sources and locations."))
                         .foregroundStyle(.secondary)
                     HStack {
                         Spacer()
                         if m.docCount == 0 {
-                            Button("添加资料文件夹…") { m.addFolder() }
-                            Button("管理来源") { m.selected = "sources" }
+                            Button(tr("添加资料文件夹…", "Add folder…")) { m.addFolder() }
+                            Button(tr("管理来源", "Manage sources")) { m.selected = "sources" }
                         } else if !m.searchSuggestions.isEmpty {
                             VStack(alignment: .trailing, spacing: 8) {
                                 ForEach(m.searchSuggestions, id: \.self) { suggestion in
                                     Button {
                                         m.query = suggestion; Task { await m.search() }
                                     } label: {
-                                        Text("试试：\(suggestion)").lineLimit(1).truncationMode(.tail)
+                                        Text(tr("试试：\(suggestion)", "Try: \(suggestion)")).lineLimit(1).truncationMode(.tail)
                                     }.help(suggestion)
                                 }
                             }
@@ -670,14 +690,14 @@ struct MainView: View {
                 }
             } else {
                 HStack {
-                    Text("\(m.hits.count) 个相关片段").font(.headline)
+                    Text(tr("\(m.hits.count) 个相关片段", "Matching passages: \(m.hits.count)")).font(.headline)
                     Spacer()
-                    Text(String(format: "%.2f 秒", m.searchSeconds)).font(.callout).foregroundStyle(.secondary)
+                    Text(String(format: tr("%.2f 秒", "%.2f s"), m.searchSeconds)).font(.callout).foregroundStyle(.secondary)
                 }
                 if m.hits.isEmpty {
                     card {
-                        Label("没有找到匹配内容", systemImage: "magnifyingglass").font(.headline)
-                        Text(m.docCount == 0 ? "资料库暂无已收录文档，请先添加来源文件夹。" : "试试其他关键词，或检查资料范围与检索方式。")
+                        Label(tr("没有找到匹配内容", "No matches"), systemImage: "magnifyingglass").font(.headline)
+                        Text(m.docCount == 0 ? tr("资料库暂无已收录文档，请先添加来源文件夹。", "Your library is empty. Add a source folder first.") : tr("试试其他关键词，或检查资料范围与检索方式。", "Try other keywords or check the search scope and mode."))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -693,13 +713,13 @@ struct MainView: View {
                         if !hit.text.isEmpty {
                             Text(hit.text).lineSpacing(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         }
-                        ForEach(hit.tables) { table in TableContentView(table: table) }
+                        ForEach(hit.tables) { table in TableContentView(table: table).id(m.language) }
                         Divider()
                         HStack {
-                            if hit.review { Label("OCR 内容，请核对原图", systemImage: "eye").font(.callout).foregroundStyle(.secondary) }
+                            if hit.review { Label(tr("OCR 内容，请核对原图", "OCR text · Check the original image"), systemImage: "eye").font(.callout).foregroundStyle(.secondary) }
                             Spacer()
-                            Button(hit.fileFormat == "pdf" ? "查看原页" : "查看原文", systemImage: "doc.richtext") { Task { await m.showPage(hit) } }
-                            Button("打开原文件", systemImage: "arrow.up.forward.square") { m.reveal(hit.path) }.disabled(hit.path.isEmpty)
+                            Button(hit.fileFormat == "pdf" ? tr("查看原页", "View page") : tr("查看原文", "View passage"), systemImage: "doc.richtext") { Task { await m.showPage(hit) } }
+                            Button(tr("打开原文件", "Open original"), systemImage: "arrow.up.forward.square") { m.reveal(hit.path) }.disabled(hit.path.isEmpty)
                         }
                     }
                 }
@@ -718,9 +738,9 @@ struct LibrarySearchField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("搜索资料", text: $text)
+            TextField(tr("搜索资料", "Search library"), text: $text)
                 .textFieldStyle(.plain)
-                .accessibilityLabel("搜索资料")
+                .accessibilityLabel(tr("搜索资料", "Search library"))
                 .focused($focused)
                 .onSubmit(submit)
             if !text.isEmpty {
@@ -730,7 +750,7 @@ struct LibrarySearchField: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("清除搜索")
+                .accessibilityLabel(tr("清除搜索", "Clear search"))
             }
         }
         .padding(.horizontal, 7).padding(.vertical, 4)
@@ -750,8 +770,8 @@ struct TopKField: View {
             .multilineTextAlignment(.trailing)
             .frame(width: 72)
             .focused($focused)
-            .accessibilityLabel("返回片段数 Top K")
-            .help("输入 1 至 20 的整数")
+            .accessibilityLabel(tr("返回片段数 Top K", "Passage limit (Top K)"))
+            .help(tr("输入 1 至 20 的整数", "Enter a whole number from 1 to 20"))
             .onAppear { text = String(value) }
             .onChange(of: text) { if let n = Int(text), (1...20).contains(n) { value = n } }
             .onChange(of: value) { if !focused { text = String(value) } }
@@ -768,69 +788,70 @@ struct SettingsView: View {
             switch m.settingsPane {
             case "retrieval":
                 Section {
-                    LabeledContent("返回片段数（Top K）") { TopKField(value: $m.preferences.topK) }
-                    Picker("检索方式", selection: $m.preferences.searchMode) {
-                        Text("混合检索").tag("hybrid")
-                        Text("关键词").tag("keyword")
-                        Text("语义检索").tag("semantic")
-                    }
-                } header: { Text("检索") } footer: { Text("App 与 MCP 共用默认值，单次 MCP 请求可另行指定。") }
+                    LabeledContent(tr("返回片段数（Top K）", "Passage limit (Top K)")) { TopKField(value: $m.preferences.topK) }
+                    Picker(tr("检索方式", "Search mode"), selection: $m.preferences.searchMode) {
+                        Text(tr("混合检索", "Hybrid search")).tag("hybrid")
+                        Text(tr("关键词", "Keywords")).tag("keyword")
+                        Text(tr("语义检索", "Semantic search")).tag("semantic")
+                    }.id(m.language)
+                } header: { Text(tr("检索", "Search")) } footer: { Text(tr("App 与 MCP 共用默认值，单次 MCP 请求可另行指定。", "The app and MCP share these defaults. Individual MCP requests can override them.")) }
                 Section {
-                    Toggle("财务模型指标检索", isOn: $m.preferences.experimentalModelLookup)
-                } header: { Text("实验性功能") } footer: { Text("让 AI 按年度查找 Excel 模型中的公司和分部指标，并引用原表单元格。") }
-                Section("模型") { LabeledContent("当前模型", value: m.activeModelName) }
+                    Toggle(tr("财务模型指标检索", "Financial model lookup"), isOn: $m.preferences.experimentalModelLookup)
+                } header: { Text(tr("实验性功能", "Experimental features")) } footer: { Text(tr("让 AI 按年度查找 Excel 模型中的公司和分部指标，并引用原表单元格。", "Let AI look up company and segment metrics by year in Excel models and cite the original cells.")) }
+                Section(tr("模型", "Model")) { LabeledContent(tr("当前模型", "Current model"), value: m.activeModelName) }
             case "mcp":
                 MCPConnectionView(m: m)
             case "models":
                 modelControls
             case "data":
                 Section {
-                    Toggle("大文件模式", isOn: $m.preferences.largeFileMode)
-                    Toggle("自动检测文件变化", isOn: $m.preferences.autoScan)
-                    Picker("检查间隔", selection: $m.preferences.scanInterval) {
-                        Text("15 秒").tag(15); Text("30 秒").tag(30); Text("1 分钟").tag(60)
-                        Text("5 分钟").tag(300); Text("10 分钟").tag(600)
-                    }.disabled(!m.preferences.autoScan)
-                } header: { Text("资料同步") } footer: { Text("服务运行时检查来源文件夹。默认读取最多 200 万个有效单元格；大文件模式提高到 500 万格，处理时间和索引空间也会增加。部分入库的文件将在切换模式后重新读取。") }
+                    Toggle(tr("大文件模式", "Large spreadsheets"), isOn: $m.preferences.largeFileMode)
+                    Toggle(tr("自动检测文件变化", "Detect file changes automatically"), isOn: $m.preferences.autoScan)
+                    Picker(tr("检查间隔", "Check every"), selection: $m.preferences.scanInterval) {
+                        Text(tr("15 秒", "15 seconds")).tag(15); Text(tr("30 秒", "30 seconds")).tag(30); Text(tr("1 分钟", "1 minute")).tag(60)
+                        Text(tr("5 分钟", "5 minutes")).tag(300); Text(tr("10 分钟", "10 minutes")).tag(600)
+                    }.id(m.language).disabled(!m.preferences.autoScan)
+                } header: { Text(tr("资料同步", "Sync")) } footer: { Text(tr("服务运行时检查来源文件夹。默认读取最多 200 万个有效单元格；大文件模式提高到 500 万格，处理时间和索引空间也会增加。部分入库的文件将在切换模式后重新读取。", "While running, the service checks source folders for changes. Large spreadsheet mode raises the limit from 2 to 5 million populated cells, increasing processing time and index size. Changing modes rescans partially imported files.")) }
                 Section {
-                    LabeledContent("来源文件夹") { Text(m.preferences.sourceFolders.count, format: .number) }
+                    LabeledContent(tr("来源文件夹", "Source folders")) { Text(m.preferences.sourceFolders.count, format: .number) }
                     HStack {
                         Spacer()
-                        Button("管理来源文件夹…") { m.openSources?() }
-                        Button("打开资料库文件夹…") { m.reveal(m.root.path) }
+                        Button(tr("管理来源文件夹…", "Manage sources…")) { m.openSources?() }
+                        Button(tr("打开资料库文件夹…", "Open library folder…")) { m.reveal(m.root.path) }
                     }
-                } header: { Text("储存") } footer: { Text("索引、模型和日志保存在资料库目录。外部来源文件夹只读。") }
+                } header: { Text(tr("储存", "Storage")) } footer: { Text(tr("索引、模型和日志保存在资料库目录。外部来源文件夹只读。", "The library folder contains indexes, models and logs. External source folders are read-only.")) }
                 StorageSettings(m: m)
             default:
+                Section { LanguagePicker(m: m) }
                 Section {
-                    Toggle("登录 Mac 时启动", isOn: Binding(get: { m.loginEnabled }, set: { m.setLogin($0) }))
-                    if m.loginApproval { HStack { Spacer(); Button("在系统设置中允许登录项…") { SMAppService.openSystemSettingsLoginItems() } } }
-                    Toggle("打开 App 时启动服务", isOn: $m.preferences.startServiceOnLaunch)
-                } header: { Text("启动") }
+                    Toggle(tr("登录 Mac 时启动", "Open at login"), isOn: Binding(get: { m.loginEnabled }, set: { m.setLogin($0) }))
+                    if m.loginApproval { HStack { Spacer(); Button(tr("在系统设置中允许登录项…", "Allow login items in System Settings…")) { SMAppService.openSystemSettingsLoginItems() } } }
+                    Toggle(tr("打开 App 时启动服务", "Start service when the app opens"), isOn: $m.preferences.startServiceOnLaunch)
+                } header: { Text(tr("启动", "Startup")) }
                 Section {
-                    Toggle("关闭窗口后保留在菜单栏", isOn: $m.preferences.keepInMenuBar)
-                } header: { Text("后台运行") } footer: { Text("在菜单栏中选择“停止服务”可释放模型内存；选择“退出并停止服务”可完全退出。") }
+                    Toggle(tr("关闭窗口后保留在菜单栏", "Keep in menu bar after closing windows"), isOn: $m.preferences.keepInMenuBar)
+                } header: { Text(tr("后台运行", "Background activity")) } footer: { Text(tr("在菜单栏中选择“停止服务”可释放模型内存；选择“退出并停止服务”可完全退出。", "Choose Stop Service in the menu bar to free model memory. Choose Quit and Stop Service to exit completely.")) }
                 UpdateSettings(m: m, updater: m.updater)
             }
-            if let error = m.message { Section { Label(error, systemImage: "exclamationmark.triangle").font(.callout).textSelection(.enabled) } }
+            if let error = m.message { Section { Label(ServiceText.message(error), systemImage: "exclamationmark.triangle").font(.callout).textSelection(.enabled) } }
         }
         .formStyle(.grouped)
         .frame(width: 560, height: m.settingsPane == "mcp" ? 650 : (["models", "data"].contains(m.settingsPane) ? 650 : 620))
-        .alert("切换向量模型？", isPresented: Binding(get: { pendingModel != nil }, set: { if !$0 { pendingModel = nil } })) {
+        .alert(tr("切换向量模型？", "Switch embedding models?"), isPresented: Binding(get: { pendingModel != nil }, set: { if !$0 { pendingModel = nil } })) {
             if let option = pendingModel {
-                Button(option.downloaded ? "重建索引并切换" : "下载并切换") { pendingModel = nil; Task { await m.switchModel(option.id) } }
-                Button("取消", role: .cancel) { pendingModel = nil }
+                Button(option.downloaded ? tr("重建索引并切换", "Rebuild and switch") : tr("下载并切换", "Download and switch")) { pendingModel = nil; Task { await m.switchModel(option.id) } }
+                Button(tr("取消", "Cancel"), role: .cancel) { pendingModel = nil }
             }
         } message: {
             if let option = pendingModel {
-                Text(option.downloaded ? "将为 \(option.name) 重建向量索引，成功后启用。" : String(format: "将下载 %@（约 %.2f GB）并重建向量索引。成功后才启用新模型，失败或取消会继续使用当前模型。", option.name, option.downloadGB))
+                Text(option.downloaded ? tr("将为 \(option.name) 重建向量索引，成功后启用。", "The app will rebuild the vector index for \(option.name) before switching.") : String(format: tr("将下载 %@（约 %.2f GB）并重建向量索引。成功后才启用新模型，失败或取消会继续使用当前模型。", "Download %@ (about %.2f GB) and rebuild the vector index. Your current model stays active until the new index is ready, even if you cancel or the download fails."), option.name, option.downloadGB))
             }
         }
         .onChange(of: m.preferences) { m.save() }
     }
     @ViewBuilder var modelControls: some View {
         if !m.running {
-            Section { Text("启动服务后可管理向量模型。").foregroundStyle(.secondary); HStack { Spacer(); Button("启动服务") { Task { await m.start() } }.disabled(m.starting) } }
+            Section { Text(tr("启动服务后可管理向量模型。", "Start the service to manage embedding models.")).foregroundStyle(.secondary); HStack { Spacer(); Button(tr("启动服务", "Start service")) { Task { await m.start() } }.disabled(m.starting) } }
         }
         Section {
             ForEach(m.models) { option in
@@ -838,28 +859,28 @@ struct SettingsView: View {
                     HStack {
                         Text(option.name).font(.headline)
                         Spacer()
-                        if option.active && option.downloaded { Button("重建索引…") { pendingModel = option }.disabled(!m.running || m.modelBusy || m.busy) }
+                        if option.active && option.downloaded { Button(tr("重建索引…", "Rebuild index…")) { pendingModel = option }.disabled(!m.running || m.modelBusy || m.busy) }
                         else {
-                            Button(option.downloaded ? "切换…" : "下载并切换…") { pendingModel = option }
+                            Button(option.downloaded ? tr("切换…", "Switch…") : tr("下载并切换…", "Download and switch…")) { pendingModel = option }
                                 .disabled(!m.running || m.modelBusy || m.busy)
                         }
                     }
-                    Text(option.description).font(.callout).foregroundStyle(.secondary)
+                    Text(ServiceText.message(option.description)).font(.callout).foregroundStyle(.secondary)
                     HStack {
-                        Text("\(option.dimensions) 维 · " + (option.downloaded ? "已下载" : String(format: "约 %.2f GB", option.downloadGB)))
+                        Text(tr("\(option.dimensions) 维 · ", "\(option.dimensions) dimensions · ") + (option.downloaded ? tr("已下载", "Downloaded") : String(format: tr("约 %.2f GB", "About %.2f GB"), option.downloadGB)))
                         Spacer()
-                        if let url = URL(string: option.source) { Link("模型说明", destination: url) }
+                        if let url = URL(string: option.source) { Link(tr("模型说明", "Model details"), destination: url) }
                     }.font(.caption).foregroundStyle(.secondary)
                     if option.downloaded {
-                        HStack { Spacer(); Button("移除模型…") {
-                            let alert = NSAlert(); alert.messageText = "移除本机模型文件？"; alert.informativeText = "保留文档与文本索引。当前模型移除后仍可使用关键词检索。"; alert.addButton(withTitle: "移除"); alert.addButton(withTitle: "取消")
+                        HStack { Spacer(); Button(tr("移除模型…", "Remove model…")) {
+                            let alert = NSAlert(); alert.messageText = tr("移除本机模型文件？", "Remove local model files?"); alert.informativeText = tr("保留文档与文本索引。当前模型移除后仍可使用关键词检索。", "Your documents and text index will stay available for keyword search."); alert.addButton(withTitle: tr("移除", "Remove")); alert.addButton(withTitle: tr("取消", "Cancel"))
                             if alert.runModal() == .alertFirstButtonReturn { Task { do { _ = try await m.post("/models/remove", ["model": option.id]); await m.refresh() } catch { m.message = error.localizedDescription } } }
                         }.disabled(m.busy || m.modelBusy) }
                     }
                 }.padding(.vertical, 4)
             }
-        } header: { Text("本地向量模型") } footer: {
-            Text("只在选择下载后联网获取模型，文件统一保存在资料库目录。下载量为估计值，不代表内存占用；切换时需要额外的模型与索引空间。")
+        } header: { Text(tr("本地向量模型", "Local embedding models")) } footer: {
+            Text(tr("只在选择下载后联网获取模型，文件统一保存在资料库目录。下载量为估计值，不代表内存占用；切换时需要额外的模型与索引空间。", "Models download to your library folder only when you request them. Sizes are estimated downloads, not memory usage. Allow extra space for the new model and index when switching."))
         }
         ComponentSettings(m: m)
         if m.modelBusy {
@@ -867,14 +888,14 @@ struct SettingsView: View {
                 if m.modelJob["phase"] as? String == "indexing" {
                     let done = m.modelJob["completed"] as? Int ?? 0
                     let total = m.modelJob["total"] as? Int ?? 0
-                    ProgressView("重建索引：\(done) / \(total) 个片段", value: Double(done), total: Double(max(total, 1)))
-                } else { HStack { ProgressView().controlSize(.small); Text("正在下载或准备模型…") } }
-                HStack { Spacer(); Button("取消任务", role: .cancel) { Task { await m.cancelModel() } } }
+                    ProgressView(tr("重建索引：\(done) / \(total) 个片段", "Rebuilding index: \(done) of \(total) passages"), value: Double(done), total: Double(max(total, 1)))
+                } else { HStack { ProgressView().controlSize(.small); Text(tr("正在下载或准备模型…", "Downloading or preparing model…")) } }
+                HStack { Spacer(); Button(tr("取消任务", "Cancel task"), role: .cancel) { Task { await m.cancelModel() } } }
             }
         } else if let error = m.modelJob["error"] as? String {
-            Section { Label(error, systemImage: "exclamationmark.circle").font(.callout).textSelection(.enabled) }
+            Section { Label(ServiceText.message(error), systemImage: "exclamationmark.circle").font(.callout).textSelection(.enabled) }
         } else if m.modelJob["phase"] as? String == "complete" {
-            Section { Label("模型与索引已切换", systemImage: "checkmark.circle") }
+            Section { Label(tr("模型与索引已切换", "Model and index switched"), systemImage: "checkmark.circle") }
         }
     }
 
@@ -887,7 +908,7 @@ struct SettingsView: View {
     var onboardingWindow: NSWindow?
     private var closeObserver: NSObjectProtocol?
     var statusItem: NSStatusItem!
-    let panes = [("general", "通用", "gearshape"), ("retrieval", "检索", "magnifyingglass"), ("data", "资料", "folder"), ("models", "模型", "cpu"), ("mcp", "MCP 接入", "point.3.connected.trianglepath.dotted")]
+    var panes: [(String,String,String)] { [("general", tr("通用", "General"), "gearshape"), ("retrieval", tr("检索", "Search"), "magnifyingglass"), ("data", tr("资料", "Data"), "folder"), ("models", tr("模型", "Model"), "cpu"), ("mcp", tr("MCP 接入", "MCP setup"), "point.3.connected.trianglepath.dotted")] }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A second copy must reopen the running library instead of competing for its Dock tile.
@@ -912,19 +933,21 @@ struct SettingsView: View {
         do { try AppRuntime.prepare(root: root) } catch { NSApp.terminate(nil); return }
         guard FileManager.default.isWritableFile(atPath: root.appendingPathComponent("data").path) else {
             let alert = NSAlert()
-            alert.messageText = "找不到本机资料库"
-            alert.informativeText = "资料库目录不可写，或应用运行环境不完整。请检查目录权限或重新安装 App。\n\n\(root.path)"
-            alert.addButton(withTitle: "退出")
+            alert.messageText = tr("找不到本机资料库", "Local library unavailable")
+            alert.informativeText = tr("资料库目录不可写，或应用运行环境不完整。请检查目录权限或重新安装 App。\n\n\(root.path)", "Can’t write to the library folder or the runtime is incomplete. Check permissions or reinstall the app.\n\n\(root.path)")
+            alert.addButton(withTitle: tr("退出", "Quit"))
             NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
             NSApp.terminate(nil)
             return
         }
+        InterfaceLanguage.load(root)
         model = LibraryModel(root: root)
+        model.onLanguageChanged = { [weak self] in self?.refreshLanguage() }
         model.openOnboarding = { [weak self] in self?.showOnboarding() }
         model.openSources = { [weak self] in self?.model.selected = "sources"; self?.showWindow() }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 740), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.title = "投研纵览"
+        window.title = tr("投研纵览", "Research Library")
         window.titlebarAppearsTransparent = false
         window.titlebarSeparatorStyle = .line
         window.toolbarStyle = .unified
@@ -938,12 +961,12 @@ struct SettingsView: View {
            let image = NSImage(contentsOf: url) {
             image.size = NSSize(width: 22, height: 22)
             image.isTemplate = true
-            image.accessibilityDescription = "投研纵览"
+            image.accessibilityDescription = tr("投研纵览", "Research Library")
             statusItem.button?.image = image
         } else {
-            statusItem.button?.image = NSImage(systemSymbolName: "books.vertical", accessibilityDescription: "投研纵览")
+            statusItem.button?.image = NSImage(systemSymbolName: "books.vertical", accessibilityDescription: tr("投研纵览", "Research Library"))
         }
-        statusItem.button?.toolTip = "投研纵览"
+        statusItem.button?.toolTip = tr("投研纵览", "Research Library")
         model.didChangeStatus = { [weak self] in self?.refreshMenu() }
         refreshMenu()
         makeMainMenu()
@@ -971,13 +994,13 @@ struct SettingsView: View {
             let data = try JSONSerialization.data(withJSONObject: ["version": 1, "status": completed ? "completed" : "deferred"], options: [.prettyPrinted, .sortedKeys])
             try data.write(to: onboardingURL, options: .atomic)
             return true
-        } catch { model.message = "保存引导状态失败：\(error.localizedDescription)"; return false }
+        } catch { model.message = tr("保存引导状态失败：\(error.localizedDescription)", "Couldn’t save setup progress: \(error.localizedDescription)"); return false }
     }
     @objc func showOnboarding() {
         presentAsApplication()
         if onboardingWindow == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 680), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            w.title = "MCP 接入引导"; w.isReleasedWhenClosed = false; w.delegate = self
+            w.title = tr("MCP 接入引导", "MCP setup guide"); w.isReleasedWhenClosed = false; w.delegate = self
             w.contentViewController = NSHostingController(rootView: OnboardingView(m: model) { [weak self] completed in
                 guard let self, self.saveOnboarding(completed: completed) else { return }
                 self.onboardingWindow?.close()
@@ -1000,25 +1023,42 @@ struct SettingsView: View {
         DispatchQueue.main.async { [weak self] in self?.updateActivationPolicy(excluding: closing) }
 
     }
+    func refreshLanguage() {
+        model.updater.refreshLanguage()
+        window.title = tr("投研纵览", "Research Library")
+        statusItem.button?.image?.accessibilityDescription = window.title
+        statusItem.button?.toolTip = window.title
+        onboardingWindow?.title = tr("MCP 接入引导", "MCP setup guide")
+        settingsWindow?.title = panes.first { $0.0 == model.settingsPane }?.1 ?? ""
+        for item in settingsWindow?.toolbar?.items ?? [] {
+            if let pane = panes.first(where: { $0.0 == item.itemIdentifier.rawValue }) {
+                item.label = pane.1
+                item.paletteLabel = pane.1
+                item.toolTip = pane.1
+            }
+        }
+        makeMainMenu()
+        refreshMenu()
+    }
     func makeMainMenu() {
         let main = NSMenu()
-        let appItem = NSMenuItem(); let appMenu = NSMenu(title: "投研纵览")
-        add(appMenu, "关于 投研纵览", #selector(about), "")
+        let appItem = NSMenuItem(); let appMenu = NSMenu(title: tr("投研纵览", "Research Library"))
+        add(appMenu, tr("关于 投研纵览", "About Research Library"), #selector(about), "")
         appMenu.addItem(.separator())
-        add(appMenu, "设置…", #selector(settings), ",")
-        add(appMenu, "MCP 接入", #selector(showMCP), "")
-        add(appMenu, "接入引导…", #selector(showOnboarding), "")
+        add(appMenu, tr("设置…", "Settings…"), #selector(settings), ",")
+        add(appMenu, tr("MCP 接入", "MCP setup"), #selector(showMCP), "")
+        add(appMenu, tr("接入引导…", "Setup Guide…"), #selector(showOnboarding), "")
         appMenu.addItem(.separator())
-        add(appMenu, "退出并停止服务", #selector(quit), "q")
+        add(appMenu, tr("退出并停止服务", "Quit and Stop Service"), #selector(quit), "q")
         appItem.submenu = appMenu; main.addItem(appItem)
-        let editItem = NSMenuItem(); let editMenu = NSMenu(title: "编辑")
-        for (title, action, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+        let editItem = NSMenuItem(); let editMenu = NSMenu(title: tr("编辑", "Edit"))
+        for (title, action, key) in [(tr("撤销", "Undo"), "undo:", "z"), (tr("剪切", "Cut"), "cut:", "x"), (tr("复制", "Copy"), "copy:", "c"), (tr("粘贴", "Paste"), "paste:", "v"), (tr("全选", "Select All"), "selectAll:", "a")] {
             editMenu.addItem(NSMenuItem(title: title, action: Selector(action), keyEquivalent: key))
         }
         editItem.submenu = editMenu; main.addItem(editItem)
-        let winItem = NSMenuItem(); let winMenu = NSMenu(title: "窗口")
-        add(winMenu, "打开资料库", #selector(showWindow), "0")
-        let closeItem = NSMenuItem(title: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let winItem = NSMenuItem(); let winMenu = NSMenu(title: tr("窗口", "Window"))
+        add(winMenu, tr("打开资料库", "Open Library"), #selector(showWindow), "0")
+        let closeItem = NSMenuItem(title: tr("关闭窗口", "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         winMenu.addItem(closeItem); winItem.submenu = winMenu; main.addItem(winItem)
         NSApp.mainMenu = main
         NSApp.windowsMenu = winMenu
@@ -1027,13 +1067,13 @@ struct SettingsView: View {
         let menu = NSMenu()
         let state = NSMenuItem(title: model.stateLabel, action: nil, keyEquivalent: ""); state.isEnabled = false; menu.addItem(state)
         menu.addItem(.separator())
-        add(menu, "打开资料库", #selector(showWindow), "0")
-        add(menu, model.running ? "停止服务" : "启动服务", #selector(toggleService), "")
-        add(menu, "立即同步", #selector(sync), "")
-        add(menu, "设置…", #selector(settings), ",")
-        add(menu, "MCP 接入", #selector(showMCP), "")
+        add(menu, tr("打开资料库", "Open Library"), #selector(showWindow), "0")
+        add(menu, model.running ? tr("停止服务", "Stop service") : tr("启动服务", "Start service"), #selector(toggleService), "")
+        add(menu, tr("立即同步", "Sync now"), #selector(sync), "")
+        add(menu, tr("设置…", "Settings…"), #selector(settings), ",")
+        add(menu, tr("MCP 接入", "MCP setup"), #selector(showMCP), "")
         menu.addItem(.separator())
-        add(menu, "退出并停止服务", #selector(quit), "q")
+        add(menu, tr("退出并停止服务", "Quit and Stop Service"), #selector(quit), "q")
         statusItem.menu = menu
     }
     func add(_ menu: NSMenu, _ title: String, _ selector: Selector, _ key: String) {
@@ -1057,7 +1097,7 @@ struct SettingsView: View {
             w.toolbar = toolbar
             w.center(); settingsWindow = w
         }
-        settingsWindow?.title = panes.first { $0.0 == model.settingsPane }?.1 ?? "通用"
+        settingsWindow?.title = panes.first { $0.0 == model.settingsPane }?.1 ?? tr("通用", "General")
         settingsWindow?.toolbar?.selectedItemIdentifier = NSToolbarItem.Identifier(model.settingsPane)
         settingsWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
@@ -1075,7 +1115,7 @@ struct SettingsView: View {
         settingsWindow?.title = sender.label
         settingsWindow?.toolbar?.selectedItemIdentifier = sender.itemIdentifier
     }
-    @objc func about() { presentAsApplication(); NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "投研纵览", .applicationVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", .version: "独立试用版"]) }
+    @objc func about() { presentAsApplication(); NSApp.orderFrontStandardAboutPanel(options: [.applicationName: tr("投研纵览", "Research Library"), .applicationVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", .version: tr("独立试用版", "Standalone preview")]) }
     @objc func toggleService() { Task { if model.running { await model.stop() } else { await model.start() } } }
     @objc func sync() { Task { await model.sync() } }
     @objc func quit() { Task { await model.stop(); NSApp.terminate(nil) } }

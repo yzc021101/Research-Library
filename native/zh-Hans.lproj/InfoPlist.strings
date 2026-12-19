@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "投研纵览";
+"CFBundleName" = "投研纵览";
+"NSDocumentsFolderUsageDescription" = "读取你选择的资料文件夹中的报告、文本、演示文稿和表格，用于本地检索。";
+"NSDownloadsFolderUsageDescription" = "读取你选择的资料文件夹中的报告、文本、演示文稿和表格，用于本地检索。";
+"NSDesktopFolderUsageDescription" = "读取你选择的资料文件夹中的报告、文本、演示文稿和表格，用于本地检索。";

@@ -18,6 +18,8 @@
 
 ## 第一次使用
 
+首次打开时，可以在引导页右上角（Mac）或第一步顶部（Windows）选择语言。之后也可以在「设置 → 通用 → 界面语言」里切换简体中文、English 或跟随系统。切换后立即生效，原文件和索引保持不变。
+
 1. **安装。** Apple Silicon Mac（macOS 14 或更高版本）下载 DMG，把「投研纵览」拖到「应用程序」。Windows 11 下载 x64 的 `setup.exe`，安装时可以勾选开始菜单和桌面快捷方式。Windows 11 ARM 可以通过系统的 x64 兼容环境运行。便携版请完整解压 ZIP 后再打开。
 2. **选一个资料文件夹。** 基础包自带 Python 和解析工具。先用关键词搜一份熟悉的文件就行。想用中文问题找意思相近的中英文段落，可以在引导里下载多语言 MiniLM。扫描件或 Office 截图里的文字需要另装 OCR。两个组件都可以以后再装。
 3. **接入常用的 AI 工具。** 打开「MCP 接入」，选客户端，复制配置并按页面说明粘贴。本机连接无需填写 URL 或密钥。连接后试问「找一下我本地保存的某某访谈」，或调用 `library_status` 查看连接状态。移动 App 后请重新复制配置。
@@ -84,11 +86,13 @@ Building the index takes time up front. The savings come each time you ask anoth
 
 ## Getting started
 
+Choose your language in the setup guide, at the top right on Mac or at the top of the first step on Windows. You can switch between English, Simplified Chinese and the system default anytime in **Settings → General → Language**. The change takes effect immediately and leaves your files and index intact.
+
 1. **Install the app.** On an Apple silicon Mac running macOS 14 or later, download the DMG and drag 投研纵览 into Applications. On Windows 11, download the x64 `setup.exe`. You can choose whether to add Start menu and desktop shortcuts during setup. Windows 11 on Arm can run the x64 version through emulation. If you prefer the portable version, extract the entire ZIP before opening the app.
 2. **Choose a folder.** The app comes with Python and the tools it needs to read your files. Start with a keyword search for a document you know well. To ask a question in Chinese and find related passages in both Chinese and English, download multilingual MiniLM during setup. To read text in scanned pages or screenshots embedded in Office files, install the optical character recognition (OCR) component. You can add either component later.
-3. **Connect your AI client.** Open MCP Setup (MCP 接入), select your client and follow the instructions to copy the configuration into it. Local connections require no URL or API key. Try asking, “Find the interview with [name] I saved on my computer,” or run `library_status` to check the connection. If you move the app, copy the configuration again.
+3. **Connect your AI client.** Open MCP setup, select your client and follow the instructions to copy the configuration into it. Local connections require no URL or API key. Try asking, “Find the interview with [name] I saved on my computer,” or run `library_status` to check the connection. If you move the app, copy the configuration again.
 
-If your AI client rarely searches your files on its own, the MCP Setup page has suggested instructions (使用建议) you can copy. Add the relevant parts to your [Codex project instructions](https://developers.openai.com/learn/docs-mcp), [Claude Code’s CLAUDE.md](https://code.claude.com/docs/en/memory) or [WorkBuddy project instructions](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Project), then try again in a new chat.
+If your AI client rarely searches your files on its own, the MCP Setup page has suggested instructions you can copy. Add the relevant parts to your [Codex project instructions](https://developers.openai.com/learn/docs-mcp), [Claude Code’s CLAUDE.md](https://code.claude.com/docs/en/memory) or [WorkBuddy project instructions](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Project), then try again in a new chat.
 
 ## What can I search?
 
@@ -99,13 +103,13 @@ If your AI client rarely searches your files on its own, the MCP Setup page has 
 | Excel | Search tables and saved formula results in XLSX files. The Office converter also lets you import older XLS files. If a workbook has no saved results, recalculate it in Excel, save it and sync again. |
 | Markdown, TXT, RTF, CSV and TSV | Search the text or table contents directly. |
 
-Research Library reads Excel files without running formulas or macros. Errors such as `#REF!` stay visible, and you can still search the other cells. By default, the app reads up to 2 million nonempty cells per workbook. Large File Mode (大文件模式) in Settings raises that limit to 5 million. If only part of a file was imported, the import history shows where the problem occurred and why. You can retry files individually or in batches. While indexing continues, you can search documents that have already been indexed.
+Research Library reads Excel files without running formulas or macros. Errors such as `#REF!` stay visible, and you can still search the other cells. By default, the app reads up to 2 million nonempty cells per workbook. **Large spreadsheets** in Settings raises that limit to 5 million. If only part of a file was imported, the import history shows where the problem occurred and why. You can retry files individually or in batches. While indexing continues, you can search documents that have already been indexed.
 
-**Financial model lookup** is an experimental feature introduced in 0.6.14. It’s off by default. Turn on 财务模型指标检索 in Settings to search Excel models by company, metric and year. For example, if you want a company’s projected total revenue for 2027 and have estimates from several brokers, choose a model first. The result shows the worksheet, cell reference and saved value. You can look up total revenue and segment revenue separately. If the year, unit or definition of a metric is unclear, the app flags it so you can check the original worksheet.
+**Financial model lookup** is an experimental feature introduced in 0.6.14. It’s off by default. Turn on **Financial model lookup** in Settings to search Excel models by company, metric and year. For example, if you want a company’s projected total revenue for 2027 and have estimates from several brokers, choose a model first. The result shows the worksheet, cell reference and saved value. You can look up total revenue and segment revenue separately. If the year, unit or definition of a metric is unclear, the app flags it so you can check the original worksheet.
 
 ## Updates and uninstallation
 
-Go to Settings → Software Update (设置 → 软件更新) to check for a new version. Automatic updates are off by default. If you turn them on, the app checks daily and downloads available updates. You choose when to install and restart. Allow 5 GB of free space before updating.
+Go to Settings → Software updates to check for a new version. Automatic updates are off by default. If you turn them on, the app checks daily and downloads available updates. You choose when to install and restart. Allow 5 GB of free space before updating.
 
 **Automatic updates rely on GitHub, which sometimes limits requests.** In mainland China, you may need a proxy to reach GitHub, and downloads can be slow. If an update check or download stalls, [download the latest release](https://github.com/yzc021101/Research-Library/releases/latest) and quit the app. On a Mac, use the DMG to replace the old app. On Windows, run the installer and choose the existing install location. Keep your library folder in place.
 

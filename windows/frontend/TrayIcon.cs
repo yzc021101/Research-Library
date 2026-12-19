@@ -12,8 +12,8 @@ internal sealed class TrayIcon : IDisposable {
  public TrayIcon(IntPtr window,Action<string> command,Func<bool> serviceRunning){
   hwnd=window;this.command=command;this.serviceRunning=serviceRunning;procedure=WindowProcedure;
   icon=LoadTrayImage();
-  data=new(){cbSize=(uint)Marshal.SizeOf<NotifyIconData>(),hWnd=hwnd,uID=1,uFlags=1|2|4|128,uCallbackMessage=Callback,hIcon=icon,szTip="投研纵览",szInfo="",szInfoTitle=""};
-  if(icon==IntPtr.Zero||!SetWindowSubclass(hwnd,procedure,73,0)){if(icon!=IntPtr.Zero)DestroyIcon(icon);throw new IOException("无法创建系统托盘入口，窗口将保持可见。");}
+  data=new(){cbSize=(uint)Marshal.SizeOf<NotifyIconData>(),hWnd=hwnd,uID=1,uFlags=1|2|4|128,uCallbackMessage=Callback,hIcon=icon,szTip=I18n.T("投研纵览", "Research Library"),szInfo="",szInfoTitle=""};
+  if(icon==IntPtr.Zero||!SetWindowSubclass(hwnd,procedure,73,0)){if(icon!=IntPtr.Zero)DestroyIcon(icon);throw new IOException(I18n.T("无法创建系统托盘入口，窗口将保持可见。", "Couldn’t create a tray icon. The window will stay visible."));}
   Add();
  }
  IntPtr LoadTrayImage(){
@@ -23,7 +23,7 @@ internal sealed class TrayIcon : IDisposable {
  }
  void RefreshImage(){var next=LoadTrayImage();if(next==IntPtr.Zero)return;var old=icon;icon=next;data.hIcon=next;Shell_NotifyIcon(1,ref data);if(old!=IntPtr.Zero)DestroyIcon(old);}
  void Add(){Available=Shell_NotifyIcon(0,ref data);if(Available){data.uVersion=4;Shell_NotifyIcon(4,ref data);}}
- public void Update(string status){data.szTip=("投研纵览 · "+status);if(data.szTip.Length>127)data.szTip=data.szTip[..127];if(!Available)Add();else Available=Shell_NotifyIcon(1,ref data);}
+ public void Update(string status){data.szTip=(I18n.T("投研纵览 · ", "Research Library · ")+status);if(data.szTip.Length>127)data.szTip=data.szTip[..127];if(!Available)Add();else Available=Shell_NotifyIcon(1,ref data);}
  IntPtr WindowProcedure(IntPtr h,uint message,nuint w,nint l,nuint id,nuint reference){
   if(message is 0x001A or 0x031A or 0x02E0)RefreshImage(); // settings, theme, DPI
   if(message==taskbarCreated){Add();if(!Available)command("open");}
@@ -38,9 +38,9 @@ internal sealed class TrayIcon : IDisposable {
  void Menu(){
   IntPtr menu=CreatePopupMenu();if(menu==IntPtr.Zero)return;
   try{
-   AppendMenu(menu,0,1,"打开投研纵览");AppendMenu(menu,0,2,"MCP 接入");AppendMenu(menu,0,3,"设置");
-   AppendMenu(menu,0x800,0,null);AppendMenu(menu,0,4,serviceRunning()?"停止服务":"启动服务");AppendMenu(menu,0,5,"同步资料");
-   AppendMenu(menu,0x800,0,null);AppendMenu(menu,0,6,"退出投研纵览");
+   AppendMenu(menu,0,1,I18n.T("打开投研纵览", "Open Research Library"));AppendMenu(menu,0,2,I18n.T("MCP 接入", "MCP setup"));AppendMenu(menu,0,3,I18n.T("设置", "Settings"));
+   AppendMenu(menu,0x800,0,null);AppendMenu(menu,0,4,serviceRunning()?I18n.T("停止服务", "Stop service"):I18n.T("启动服务", "Start service"));AppendMenu(menu,0,5,I18n.T("同步资料", "Sync"));
+   AppendMenu(menu,0x800,0,null);AppendMenu(menu,0,6,I18n.T("退出投研纵览", "Quit Research Library"));
    GetCursorPos(out var position);SetForegroundWindow(hwnd);
    uint selected=TrackPopupMenuEx(menu,0x100|0x2,position.X,position.Y,hwnd,IntPtr.Zero);
    PostMessage(hwnd,0,0,0);

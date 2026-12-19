@@ -11,11 +11,11 @@ public sealed partial class MainWindow {
   // Button already runs this action inside Guard; nesting it would discard every click.
   if(status["busy"]?.GetValue<bool>()==true)return;
   var result=await engine.Request("/imports/retry",path==null?new{}:(object)new{path});
-  Notify(result["accepted"]?.GetValue<bool>()==true?"已开始重试未完整入库文件":"请等待当前任务完成后重试");
+  Notify(result["accepted"]?.GetValue<bool>()==true?I18n.T("已开始重试未完整入库文件", "Retrying incomplete imports"):I18n.T("请等待当前任务完成后重试", "Wait for the current task to finish and try again."));
   importFingerprint="";await Refresh(false);
  }
  void ImportRecords(){
-  Heading("入库记录");
+  Heading(I18n.T("入库记录", "Import history"));
   importPanel=new StackPanel{Spacing=12};Body.Children.Add(importPanel);
   importFingerprint="";UpdateImportRecords();
  }
@@ -31,7 +31,7 @@ public sealed partial class MainWindow {
   importPanel.Children.Add(ImportGroup(records.Where(x=>S(x,"state")=="skipped").ToArray(),false,false,true));
  }
  Expander ImportGroup(JsonNode?[] records,bool failed,bool partial=false,bool skipped=false){
-  var heading=Text($"{(skipped?"已跳过：无可检索文字":partial?"部分入库":failed?"导入失败":"已入库")} · {records.Length} 份",16);
+  var heading=Text((I18n.English ? $"{(skipped?"Skipped · No searchable text":partial?"Partially imported":failed?"Failed":"Imported")} · {records.Length}" : $"{(skipped?"已跳过：无可检索文字":partial?"部分入库":failed?"导入失败":"已入库")} · {records.Length} 份"),16);
   heading.IsTextSelectionEnabled=false;
   var header=new StackPanel{Orientation=Orientation.Horizontal,Spacing=10};
   var icon=new FontIcon{Glyph=failed?"\uE783":"\uE73E",FontSize=18};
@@ -39,12 +39,12 @@ public sealed partial class MainWindow {
   header.Children.Add(icon);header.Children.Add(heading);
   var body=new StackPanel{Spacing=12};
   var group=new Expander{Header=header,Content=body,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
-  Identify(group,skipped?"SkippedImports":partial?"PartialImports":failed?"FailedImports":"ReadyImports",$"{(skipped?"已跳过：无可检索文字":partial?"部分入库":failed?"导入失败":"已入库")}，{records.Length} 份");
+  Identify(group,skipped?"SkippedImports":partial?"PartialImports":failed?"FailedImports":"ReadyImports",(I18n.English ? $"{(skipped?"Skipped · No searchable text":partial?"Partially imported":failed?"Failed":"Imported")}, {records.Length} files" : $"{(skipped?"已跳过：无可检索文字":partial?"部分入库":failed?"导入失败":"已入库")}，{records.Length} 份"));
   bool populated=false;
   void Populate(){
    if(populated)return;populated=true;
-   if(records.Length==0){body.Children.Add(Text(failed?"没有失败的导入记录":"暂无已入库文档",14,true));return;}
-   if(failed){var retryAll=Button("重试所有未完整入库文件",()=>RetryImports());Identify(retryAll,"RetryAllImports","重试所有未完整入库文件");retryAll.IsEnabled=status["busy"]?.GetValue<bool>()!=true;body.Children.Add(Row(Text("重新导入失败和部分入库的文件",14,true),retryAll));}
+   if(records.Length==0){body.Children.Add(Text(failed?I18n.T("没有失败的导入记录", "No failed imports"):I18n.T("暂无已入库文档", "No documents imported yet"),14,true));return;}
+   if(failed){var retryAll=Button(I18n.T("重试所有未完整入库文件", "Retry all incomplete imports"),()=>RetryImports());Identify(retryAll,"RetryAllImports",I18n.T("重试所有未完整入库文件", "Retry all incomplete imports"));retryAll.IsEnabled=status["busy"]?.GetValue<bool>()!=true;body.Children.Add(Row(Text(I18n.T("重新导入失败和部分入库的文件", "Retry failed and partial imports"),14,true),retryAll));}
    foreach(var record in records.OrderBy(x=>Path.GetFileName(S(x,"path")),StringComparer.OrdinalIgnoreCase)){
     string path=S(record,"path");
     var title=Text(Path.GetFileName(path),15);ToolTipService.SetToolTip(title,path);
@@ -53,8 +53,8 @@ public sealed partial class MainWindow {
     if(error.Length>0)details.Children.Add(Text(error,14,true));
     else details.Children.Add(Text(path,13,true));
     var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};
-    if(failed){var retry=Button("重试",()=>RetryImports(path));Identify(retry,"RetryImport","重试 "+Path.GetFileName(path));retry.IsEnabled=status["busy"]?.GetValue<bool>()!=true;actions.Children.Add(retry);}
-    actions.Children.Add(Button("打开原文件",()=>OpenOriginal(path)));
+    if(failed){var retry=Button(I18n.T("重试", "Retry"),()=>RetryImports(path));Identify(retry,"RetryImport",I18n.T("重试 ", "Retry ")+Path.GetFileName(path));retry.IsEnabled=status["busy"]?.GetValue<bool>()!=true;actions.Children.Add(retry);}
+    actions.Children.Add(Button(I18n.T("打开原文件", "Open original"),()=>OpenOriginal(path)));
     body.Children.Add(Card(Row(details,actions)));
    }
   }
